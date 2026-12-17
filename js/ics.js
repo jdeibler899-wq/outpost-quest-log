@@ -27,6 +27,7 @@ export function toICS(items, regions) {
     if (it.repeat) lines.push(`RRULE:${toRRule(it.repeat)}`);
     const label = it.type === 'main' ? 'Main quest: ' : it.type === 'side' ? 'Side quest: ' : '';
     lines.push(`SUMMARY:${esc(label + it.title)}${it.done && !it.repeat ? ' ✓' : ''}`);
+    if (it.place) lines.push(`LOCATION:${esc(it.place)}`);
     lines.push(`DESCRIPTION:${esc([reg ? reg.name : '', it.notes || ''].filter(Boolean).join('\n'))}`);
     lines.push('END:VEVENT');
   }

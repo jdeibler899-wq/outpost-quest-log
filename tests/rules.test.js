@@ -98,3 +98,14 @@ test('bare numbers next to date words become times', () => {
   r = one('trip in 3 days');
   assert.equal(r.date, '2026-12-20');
 });
+
+test('places become their own field; teaching and grading file under work', async () => {
+  const { parseChunk } = await import('../js/parser.js');
+  const now = new Date(2026, 11, 17, 14);
+  const a = parseChunk('dinner with Sam at Olive Garden 7', now);
+  assert.equal(a.title, 'Dinner with Sam'); assert.equal(a.place, 'Olive Garden'); assert.equal(a.time, '19:00');
+  assert.equal(parseChunk('meeting at 3pm', now).place, null);
+  assert.equal(parseChunk('call mom at 5', now).place, null);
+  assert.equal(parseChunk('grade essays tomorrow', now).region, 'work');
+  assert.equal(parseChunk('teach period 3 lesson on monday', now).region, 'work');
+});

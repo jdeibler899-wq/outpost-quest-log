@@ -41,3 +41,14 @@ test('the newer edit of the same item wins and merging twice changes nothing', (
   assert.deepEqual(merge(m, m), m);
   assert.deepEqual(merge(m, y).items, m.items);
 });
+
+test('a rename on one device survives a later plain re-save on another', async () => {
+  const { stamp, merge } = await import('../js/sync.js');
+  const base = { items: [], habits: [], log: [], history: {}, stats: {}, settings: { regions: [{ id: 'work', name: 'The Works' }] } };
+  const a0 = stamp(null, structuredClone(base), 100), b0 = structuredClone(a0);
+  const a1 = structuredClone(a0); a1.settings.regions[0].name = 'School'; stamp(a0, a1, 200);
+  const b1 = structuredClone(b0); b1.stats = { xp: 5 }; stamp(b0, b1, 300); // phone saves later, settings untouched
+  const m = merge(a1, b1);
+  assert.equal(m.settings.regions[0].name, 'School');
+  assert.equal(m.stats.xp, 5);
+});

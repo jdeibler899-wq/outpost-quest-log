@@ -1,10 +1,11 @@
 import { dayKey, addDays, fromKey, weekStart, fmtDay, fmtTime, fmtHour, dowName, MONTHS_LONG, gameDay } from './dates.js';
 import { sortInput, parseChunk } from './parser.js';
-import { RULES, TYPES, newState, levelInfo, missCost, complete, habitCheck, fortify, rollover, weekReport, weekSummaryText, today, isOverdue, pickBonus, DEFAULT_REGIONS, itemsOn } from './game.js';
+import { RULES, TYPES, newState, levelInfo, missCost, complete, habitCheck, fortify, rollover, weekReport, weekSummaryText, today, isOverdue, pickBonus, DEFAULT_REGIONS, REGION_COLORS, itemsOn } from './game.js';
+import { ICONS, iconFor, iconSvg } from './icons.js';
 import { describe as repeatText, track, grid, cleanRule, occursOn } from './repeat.js';
 import { loadLocal, save, adopt, connectRemote, remoteName, syncUser, signIn, signOutSync, firebaseConfig, setFirebaseConfig, syncError } from './store.js';
 import { toICS, fromICS } from './ics.js';
-import { boot, sfx, setSound, buzz, countTo, segments, burst, banner, enter, glitch, ticker, radar, rankFor } from './fx.js';
+import { ripples, boot, sfx, setSound, buzz, countTo, segments, burst, banner, enter, glitch, ticker, radar, rankFor } from './fx.js';
 
 {
 // ---------- state ----------
@@ -17,6 +18,7 @@ function migrate(s) {
   const base = newState();
   s.settings = { ...base.settings, ...s.settings };
   if (!Array.isArray(s.settings.regions) || !s.settings.regions.length) s.settings.regions = DEFAULT_REGIONS.map(r => ({ ...r }));
+  for (const r of s.settings.regions) r.color ||= DEFAULT_REGIONS.find(d => d.id === r.id)?.color || '#5B6660';
   s.stats = { ...base.stats, ...s.stats };
   if (!s.settings.look6) { s.settings.theme = 'field'; s.settings.look6 = true; } // v0.6: move everyone to the new default look once
   s.items ||= []; s.habits ||= []; s.history ||= {}; s.log ||= [];
@@ -27,6 +29,10 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const regionName = id => state.settings.regions.find(r => r.id === id)?.name || 'Unsorted';
+const regionColor = id => state.settings.regions.find(r => r.id === id)?.color || '#8F978F';
+const mapsUrl = place => `https://maps.apple.com/?q=${encodeURIComponent(place)}`;
+const PIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg>';
+const placeLink = place => place ? `<a class="place" href="${esc(mapsUrl(place))}" target="_blank" rel="noopener" aria-label="Open ${esc(place)} in Apple Maps">${PIN}<span>${esc(place)}</span></a>` : '';
 const now = () => new Date();
 const tday = () => today(state, now());
 const byTime = (a, b) => (a.time || '00:00').localeCompare(b.time || '00:00');
@@ -115,9 +121,10 @@ function itemRow(it, { showDate = false, cls = '' } = {}) {
     const t = track(it, day);
     meta = `↻ ${repeatText(it.repeat, it.date)}${t.streak >= 2 ? ` · ${t.streak} in a row` : ''} · ${regionName(it.region)}`;
   }
-  return `<div class="item ${it.done ? 'done' : ''} ${late ? 'late' : ''} ${it.repeat ? 'rpt' : ''} ${cls}" data-id="${esc(it.id)}"${it.occ ? ` data-occ="${it.occ}"` : ''}>
+  return `<div class="item ${it.done ? 'done' : ''} ${late ? 'late' : ''} ${it.repeat ? 'rpt' : ''} ${cls}" style="--rc:${esc(regionColor(it.region))}" data-id="${esc(it.id)}"${it.occ ? ` data-occ="${it.occ}"` : ''}>
     <button class="chk" type="button" data-act="done" aria-label="${it.done ? 'Mark not done' : 'Mark done'}: ${esc(it.title)}">${CHECK}</button>
-    <button class="grow" type="button" data-act="edit"><div class="ttl">${esc(it.title)}</div><div class="meta">${esc(meta)}</div></button>
+    <span class="ico" title="${esc(ICONS[iconFor(it)][0])}">${iconSvg(iconFor(it))}</span>
+    <div class="mid"><button class="grow" type="button" data-act="edit"><div class="ttl">${esc(it.title)}</div><div class="meta">${esc(meta)}</div></button>${placeLink(it.place)}</div>
     <div class="when">${esc(when)}</div></div>`;
 }
 const empty = t => `<div class="empty">${esc(t)}</div>`;
@@ -188,19 +195,83 @@ function renderStat() {
 }
 
 // ---------- quick add (Today) ----------
-function quickPreview() {
-  const v = $('qa').value.trim(), out = $('qa-chips');
-  if (!v) { out.innerHTML = ''; return; }
-  const items = sortInput(v, now());
-  out.innerHTML = items.map(p => `<span class="chip ${p.type === 'main' ? 'main' : ''}">${esc(TYPES[p.type])}</span>` +
-    [p.repeat ? '↻ ' + repeatText(p.repeat, p.date) : p.date && fmtDay(p.date), p.time && fmtTime(p.time), p.region && regionName(p.region)].filter(Boolean).map(x => `<span class="chip ghost">${esc(x)}</span>`).join('')).join('<span class="sep">+</span>');
-}
-function quickAdd() {
+// What you type is sorted live into chips. Each chip opens a small picker; a
+// change you make there sticks to that item while you keep typing.
+let qaFix = [];
+function qaItems() {
   const v = $('qa').value.trim();
-  if (!v) return;
+  if (!v) return [];
   const items = sortInput(v, now());
-  for (const d of items) state.items.push({ id: uid(), title: d.title, type: d.type, region: d.region, date: d.date, time: d.time, notes: '', done: false, created: Date.now(), ...(d.repeat ? { repeat: d.repeat, hits: {} } : {}) });
-  $('qa').value = ''; quickPreview();
+  if (qaFix.length !== items.length) qaFix = items.map((_, i) => qaFix[i] || {});
+  return items.map((p, i) => {
+    const f = qaFix[i], o = { ...p, ...f };
+    if ('repeat' in f && f.repeat && !occursOn(f.repeat, o.date || tday(), o.date || tday())) o.date = o.date || tday();
+    if (o.repeat && !o.date) o.date = tday();
+    return o;
+  });
+}
+function quickPreview() {
+  const out = $('qa-chips'), items = qaItems();
+  if (!items.length) { out.innerHTML = ''; qaFix = []; closePop(); return; }
+  const chip = (i, field, label, cls = 'ghost', style = '') => `<button type="button" class="chip ${cls}" data-qa="${i}" data-f="${field}" ${style}>${esc(label)}<svg class="dd" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3"/></svg></button>`;
+  out.innerHTML = items.map((p, i) => [
+    items.length > 1 ? `<span class="qa-t">${esc(p.title)}</span>` : '',
+    chip(i, 'type', TYPES[p.type], p.type === 'main' ? 'main' : 'kind'),
+    chip(i, 'date', p.repeat ? '↻ ' + repeatText(p.repeat, p.date) : p.date ? (p.date === tday() ? 'Today' : fmtDay(p.date)) : '+ Day'),
+    chip(i, 'time', p.time ? fmtTime(p.time) : '+ Time'),
+    chip(i, 'region', p.region ? regionName(p.region) : '+ Region', 'reg', p.region ? `style="--rc:${esc(regionColor(p.region))}"` : ''),
+    chip(i, 'place', p.place ? p.place : '+ Place'),
+  ].join('')).join('<span class="sep">+</span>');
+}
+function closePop() { $('qa-pop')?.remove(); }
+function openPop(chipEl) {
+  closePop();
+  const i = +chipEl.dataset.qa, f = chipEl.dataset.f, p = qaItems()[i];
+  if (!p) return;
+  const pop = document.createElement('div');
+  pop.id = 'qa-pop'; pop.className = 'qpop';
+  const sel = (opts, cur) => opts.map(([v, t]) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(t)}</option>`).join('');
+  const body = {
+    type: `<label class="f"><span class="lbl">Type</span><select data-k="type">${sel(Object.entries(TYPES), p.type)}</select></label>`,
+    date: `<label class="f"><span class="lbl">Day</span><input type="date" data-k="date" value="${esc(p.date || '')}"></label>
+      <div class="pop-quick">${[['Today', tday()], ['Tomorrow', addDays(tday(), 1)], ['No day', '']].map(([t, v]) => `<button type="button" class="btn" data-set-date="${v}">${t}</button>`).join('')}</div>
+      <label class="f"><span class="lbl">Repeat</span><select data-k="repeat">${sel([['none', 'Does not repeat'], ['day', 'Every day'], ['weekdays', 'Weekdays'], ['week', 'Every week'], ['week2', 'Every other week'], ['month', 'Every month'], ['year', 'Every year']].concat(p.repeat && presetOf(p.repeat) === 'custom' ? [['custom', repeatText(p.repeat, p.date)]] : []), presetOf(p.repeat))}</select></label>`,
+    time: `<label class="f"><span class="lbl">Time</span><input type="time" data-k="time" value="${esc(p.time || '')}"></label>
+      <div class="pop-quick">${[['9 AM', '09:00'], ['Noon', '12:00'], ['5 PM', '17:00'], ['7 PM', '19:00'], ['No time', '']].map(([t, v]) => `<button type="button" class="btn" data-set-time="${v}">${t}</button>`).join('')}</div>`,
+    region: `<div class="lbl">Region</div><div class="pop-regs">${state.settings.regions.map(r => `<button type="button" class="btn reg-pick ${r.id === p.region ? 'on' : ''}" style="--rc:${esc(r.color)}" data-set-region="${esc(r.id)}">${esc(r.name)}</button>`).join('')}</div>`,
+    place: `<label class="f"><span class="lbl">Place</span><input type="text" data-k="place" value="${esc(p.place || '')}" placeholder="Olive Garden, the library…"></label>
+      ${p.place ? `<a class="place" href="${esc(mapsUrl(p.place))}" target="_blank" rel="noopener">${PIN}<span>Check in Apple Maps</span></a>` : ''}`,
+  }[f];
+  pop.innerHTML = body + `<div class="pop-foot"><button type="button" class="btn pri" data-pop-done>Done</button></div>`;
+  $('qa-chips').after(pop);
+  const fix = qaFix[i];
+  const update = () => { quickPreview(); const again = $('qa-chips').querySelector(`[data-qa="${i}"][data-f="${f}"]`); again?.classList.add('flash'); };
+  pop.addEventListener('change', e => {
+    const k = e.target.dataset.k; if (!k) return;
+    let v = e.target.value;
+    if (k === 'repeat') v = v === 'none' ? null : v === 'custom' ? p.repeat : cleanRule(PRESETS[v], p.date || tday());
+    fix[k] = v === '' ? null : v;
+    update();
+  });
+  pop.addEventListener('input', e => { if (e.target.dataset.k === 'place') { fix.place = e.target.value.trim() || null; update(); } });
+  pop.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if ('setDate' in b.dataset) { fix.date = b.dataset.setDate || null; if (!fix.date) fix.repeat = null; update(); closePop(); $('qa').focus(); }
+    else if ('setTime' in b.dataset) { fix.time = b.dataset.setTime || null; update(); closePop(); $('qa').focus(); }
+    else if ('setRegion' in b.dataset) { fix.region = b.dataset.setRegion; update(); closePop(); $('qa').focus(); }
+    else if ('popDone' in b.dataset) { closePop(); $('qa').focus(); }
+  });
+  pop.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); e.target.dispatchEvent(new Event('change', { bubbles: true })); closePop(); $('qa').focus(); } });
+  pop.querySelector('input,select')?.focus();
+}
+$('qa-chips').addEventListener('click', e => { const c = e.target.closest('[data-qa]'); if (c) { e.stopPropagation(); $('qa-pop') && $('qa-pop').dataset.for === c.dataset.qa + c.dataset.f ? closePop() : (openPop(c), $('qa-pop') && ($('qa-pop').dataset.for = c.dataset.qa + c.dataset.f)); } });
+document.addEventListener('pointerdown', e => { if ($('qa-pop') && !e.target.closest('#qa-pop,[data-qa]')) closePop(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('qa-pop')) { closePop(); $('qa').focus(); } });
+function quickAdd() {
+  const items = qaItems();
+  if (!items.length) return;
+  for (const d of items) state.items.push({ id: uid(), title: d.title, type: d.type === 'review' ? 'side' : d.type, region: d.region, date: d.date, time: d.time, notes: '', done: false, created: Date.now(), ...(d.place ? { place: d.place } : {}), ...(d.repeat ? { repeat: d.repeat, hits: {} } : {}) });
+  $('qa').value = ''; qaFix = []; closePop(); quickPreview();
   pickBonus(state, tday());
   blip();
   const r = $('qa').getBoundingClientRect();
@@ -248,7 +319,7 @@ function renderCal() {
   const evs = k => {
     const its = itemsOn(state, k).sort(byTime);
     const max = ui.calView === 'week' ? 12 : 3;
-    return `<span class="evs">${its.slice(0, max).map(i => `<span class="${i.type === 'main' || i.type === 'side' ? 'q' : ''} ${i.done ? 'x' : ''}">${i.time ? esc(fmtTime(i.time).replace(':00', '').replace(' ', '').toLowerCase()) + ' ' : ''}${esc(i.title)}</span>`).join('')}${its.length > max ? `<em>+${its.length - max} more</em>` : ''}</span>`;
+    return `<span class="evs">${its.slice(0, max).map(i => `<span class="${i.type === 'main' || i.type === 'side' ? 'q' : ''} ${i.done ? 'x' : ''}" style="--rc:${esc(regionColor(i.region))}">${i.time ? esc(fmtTime(i.time).replace(':00', '').replace(' ', '').toLowerCase()) + ' ' : ''}${esc(i.title)}</span>`).join('')}${its.length > max ? `<em>+${its.length - max} more</em>` : ''}</span>`;
   };
   const heads = ui.calView === 'month' ? ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => `<div class="lbl" style="text-align:center">${x}</div>`).join('') : '';
   $('cal-grid').innerHTML = heads + days.map(k => {
@@ -282,7 +353,7 @@ function renderData() {
   $('rep-thr').textContent = state.stats.threat;
   $('rep-regions').innerHTML = r.regions.map(g => {
     const note = g.pct == null ? '—' : g.pct >= 75 ? 'Strong' : g.pct >= 50 ? 'Steady' : 'Low';
-    return `<div class="reg"><span>${esc(g.name)}</span><div class="bar"><i style="width:${g.pct ?? 0}%"></i></div><em>${note}</em></div>`;
+    return `<div class="reg" style="--rc:${esc(g.color || '#8F978F')}"><span><i class="rdot"></i>${esc(g.name)}</span><div class="bar"><i style="width:${g.pct ?? 0}%"></i></div><em>${note}</em></div>`;
   }).join('');
   $('rep-note').textContent = weekNote(r);
   const day = r.day;
@@ -343,7 +414,8 @@ function renderSetup() {
   if (!end.options.length) end.innerHTML = [0, 1, 2, 3, 4, 5, 6].map(h => `<option value="${h}">${fmtHour(h)}</option>`).join('');
   end.value = String(s.dayEnd);
   const reg = $('regions');
-  if (!reg.contains(document.activeElement)) reg.innerHTML = s.regions.map(r => `<label class="f"><span class="meta" style="margin:0">${esc(r.label)}</span><input type="text" id="reg-${esc(r.id)}" data-reg="${esc(r.id)}" value="${esc(r.name)}" maxlength="24"></label>`).join('');
+  if (!reg.contains(document.activeElement)) reg.innerHTML = s.regions.map(r => `<div class="regrow" style="--rc:${esc(r.color)}"><label class="f"><span class="meta" style="margin:0">${esc(r.label)}</span><input type="text" id="reg-${esc(r.id)}" data-reg="${esc(r.id)}" value="${esc(r.name)}" maxlength="24"></label>
+    <div class="swatches" role="radiogroup" aria-label="${esc(r.name)} color">${REGION_COLORS.map(c => `<button type="button" class="sw-dot ${c === r.color ? 'on' : ''}" style="--dc:${c}" data-act="reg-color" data-reg="${esc(r.id)}" data-color="${c}" role="radio" aria-checked="${c === r.color}" aria-label="${c}"></button>`).join('')}</div></div>`).join('');
   $('save-note').textContent = remoteName() === 'claude' ? 'Saved to your Claude account, private to you, and on this device.' : remoteName() === 'firebase' ? 'Synced to your account and saved on this device.' : 'Saved in this browser on this device. Back up to move it elsewhere.';
   renderSync();
   const R = RULES.reward;
@@ -423,6 +495,11 @@ function editSheet(it, { isNew = false, isDraft = false } = {}, onSave, onDelete
     </div>
     ${repeatFields(it)}
     ${it.repeat && it.hits && !isDraft ? historyBlock(it) : ''}
+    <div class="grid2">
+      <label class="f"><span class="lbl">Place</span><input type="text" name="place" id="e-place" value="${esc(it.place || '')}" placeholder="Optional" autocomplete="off"></label>
+      <label class="f"><span class="lbl">Icon</span><select name="icon" id="e-icon"><option value="">Auto (${esc(ICONS[iconFor({ ...it, icon: null })][0])})</option>${Object.entries(ICONS).map(([k, [t]]) => `<option value="${k}" ${it.icon === k ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+    </div>
+    <div id="e-maps">${placeLink(it.place)}</div>
     <label class="f"><span class="lbl">Notes</span><textarea name="notes" id="e-notes" style="min-height:70px;border-color:var(--c3)">${esc(it.notes || '')}</textarea></label>
     <div class="btns"><button class="btn pri wide" value="save">Save</button>${onDelete ? '<button class="btn" value="delete" formnovalidate>Delete</button>' : ''}<button class="btn" value="cancel" formnovalidate>Cancel</button></div>`,
   (v, d) => {
@@ -432,9 +509,10 @@ function editSheet(it, { isNew = false, isDraft = false } = {}, onSave, onDelete
     const p = parseChunk(title, now());
     if ((p.date || p.time) && (p.date || null) === (d.date || null) && (!p.time || p.time === d.time)) title = p.title;
     const repeat = readRepeat(d.date || tday());
-    onSave({ title, type: d.type, region: d.region || null, date: (repeat && !d.date) ? tday() : d.date || null, time: d.time || null, notes: d.notes.trim(), repeat });
+    onSave({ title, type: d.type, region: d.region || null, date: (repeat && !d.date) ? tday() : d.date || null, time: d.time || null, notes: d.notes.trim(), repeat, place: d.place.trim() || null, icon: d.icon || null });
   });
   wireRepeat();
+  $('e-place').addEventListener('input', () => { $('e-maps').innerHTML = placeLink($('e-place').value.trim()); });
   liveFill(isNew);
 }
 
@@ -533,6 +611,7 @@ function liveFill(isNew) {
     if (p.date) set('e-date', p.date);
     if (p.time) set('e-time', p.time);
     if (isNew && p.type !== 'review') { set('e-type', p.type); if (p.region) set('e-region', p.region); }
+    if (p.place && !$('e-place').value) { $('e-place').value = p.place; $('e-maps').innerHTML = placeLink(p.place); }
     if (p.repeat && !touched.has('e-rep')) { setRepeatFields(p.repeat, p.date); $('e-rep').dispatchEvent(new Event('change')); setRepeatFields(p.repeat, p.date); }
     hint.textContent = p.date || p.time ? `Detected: ${[p.repeat && repeatText(p.repeat, p.date), p.date && fmtDay(p.date), p.time && fmtTime(p.time), isNew && p.type !== 'review' && TYPES[p.type]].filter(Boolean).join(' · ')}` : '';
   };
@@ -614,6 +693,11 @@ document.addEventListener('click', e => {
       },
         () => { state.items = state.items.filter(i => i !== it); commit('Deleted'); });
       break;
+    case 'reg-color': {
+      const r = state.settings.regions.find(x => x.id === btn.dataset.reg);
+      if (r) { r.color = btn.dataset.color; commit(); }
+      break;
+    }
     case 'accept':
       state.bonus.accepted = true; blip(); commit('Bonus quest accepted');
       break;
@@ -709,7 +793,7 @@ document.addEventListener('keydown', e => {
 });
 $('confirm-all').onclick = () => {
   const n = drafts.length;
-  for (const d of drafts) state.items.push({ id: uid(), title: d.title, type: d.type, region: d.region, date: d.date, time: d.time, notes: d.notes || '', done: false, created: Date.now(), ...(d.repeat ? { repeat: d.repeat, hits: {} } : {}) });
+  for (const d of drafts) state.items.push({ id: uid(), title: d.title, type: d.type, region: d.region, date: d.date, time: d.time, notes: d.notes || '', done: false, created: Date.now(), ...(d.place ? { place: d.place } : {}), ...(d.repeat ? { repeat: d.repeat, hits: {} } : {}) });
   drafts = []; draftsTouched = false; $('cap-text').value = '';
   pickBonus(state, tday());
   blip(); commit(`${n} item${n === 1 ? '' : 's'} filed`);
@@ -762,10 +846,14 @@ $('t-end').onchange = e => {
   state.lastDay = state.lastDay > tday() ? tday() : state.lastDay;
   commit('Day end changed');
 };
-$('regions').addEventListener('change', e => {
+let regTimer;
+const renameRegion = (e, msg) => {
   const r = state.settings.regions.find(x => x.id === e.target.dataset.reg);
-  if (r) { r.name = e.target.value.trim() || r.label; commit('Region renamed'); }
-});
+  const v = e.target.value.trim() || r?.label;
+  if (r && v !== r.name) { r.name = v; commit(msg); }
+};
+$('regions').addEventListener('input', e => { clearTimeout(regTimer); regTimer = setTimeout(() => renameRegion(e), 600); });
+$('regions').addEventListener('change', e => { clearTimeout(regTimer); renameRegion(e, 'Region renamed'); });
 $('exp').onclick = () => saveFile(`outpost-backup-${dayKey(now())}.json`, JSON.stringify(state, null, 1), 'application/json');
 $('imp').onchange = async e => {
   const f = e.target.files[0]; e.target.value = '';
@@ -856,6 +944,7 @@ function loadDemo() {
 // ---------- boot ----------
 addEventListener('hashchange', route);
 applySettings();
+ripples();
 seen = marks();
 const bootEvents = rollover(state, now());
 save(state);
@@ -863,7 +952,7 @@ save(state);
   const lv = levelInfo(state.stats.xp), d = tday();
   const due = state.items.filter(i => i.type === 'main' && !i.done && i.date && i.date <= d).length;
   boot([
-    'OUTPOST OS v0.7  ·  PERSONAL TERMINAL',
+    'OUTPOST OS v0.8  ·  PERSONAL TERMINAL',
     '(C) 2026 OUTPOST COUNCIL. NO WARRANTY. MAYBE SOME.',
     '',
     `> MEMORY CHECK ............ OK`,
@@ -880,7 +969,7 @@ route();
 committed = JSON.stringify(state);
 setInterval(() => {
   const ev = rollover(state, now());
-  if (ev.length || state.lastDay) { save(state); committed = JSON.stringify(state); render(); }
+  if (ev.length || JSON.stringify(state) !== committed) { save(state); committed = JSON.stringify(state); render(); }
   ev.forEach(m => toast(m));
   if (ev.length) celebrate();
 }, 60000);

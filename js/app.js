@@ -10,6 +10,8 @@ import { loadLocal, save, adopt, connectRemote, remoteName, syncUser, signIn, si
 import { mountInbox, inboxKeyFromHash } from './inbox.js';
 import { mountClaude, newKey } from './claude.js';
 import { toICS, fromICS } from './ics.js';
+import { sync as gcalSync, AuthError } from './gcal.js';
+import { savedToken, forgetToken, connectGoogleCalendar } from './gcal-auth.js';
 import { parseLinks, linksText, linkButtons, LINK_PRESETS, storeFile, dropFile, openFile, sizeText } from './links.js';
 import { ripples, boot, sfx, setSound, buzz, countTo, segments, burst, banner, enter, glitch, ticker, radar, rankFor } from './fx.js';
 
@@ -28,6 +30,7 @@ function migrate(s) {
   for (const r of s.settings.regions) r.color ||= DEFAULT_REGIONS.find(d => d.id === r.id)?.color || '#5B6660';
   s.stats = { ...base.stats, ...s.stats };
   if (!s.settings.look6) { s.settings.theme = 'field'; s.settings.look6 = true; } // v0.6: move everyone to the new default look once
+  s.gcal ||= { map: {} }; s.gcal.map ||= {};
   s.items ||= []; s.habits ||= []; s.history ||= {}; s.log ||= [];
   return s;
 }
@@ -52,6 +55,7 @@ function commit(msg, { undoable = true, go = null } = {}) {
   save(state);
   committed = JSON.stringify(state);
   render();
+  gcalSoon();
   if (msg) toast(msg, undoable && undoStack.length ? undo : null, go);
   celebrate();
 }
@@ -523,6 +527,7 @@ function renderSetup() {
   renderClaude();
   $('save-note').textContent = remoteName() === 'claude' ? 'Saved to your Claude account, private to you, and on this device.' : remoteName() === 'firebase' ? 'Synced to your account and saved on this device.' : 'Saved in this browser on this device. Back up to move it elsewhere.';
   renderSync();
+  renderGcal();
   const R = RULES.reward;
   $('rules-text').innerHTML = `Main quest: +${R.main.xp} XP, +${R.main.scrip} scrip, +${R.main.happy} happiness, threat -${-R.main.threat}. Side quest: +${R.side.xp} XP, +${R.side.scrip} scrip, +${R.side.happy}. Bonus quest: +${R.bonus.xp} XP, +${R.bonus.scrip} scrip. Events and reminders: +${R.event.xp} XP.<br><br>
   When the day ends, each unfinished main quest due that day costs happiness (${RULES.missBase} for the first, ${RULES.missStep} more for each day in a row with a miss, up to ${RULES.missMax}) and adds ${RULES.threatPerMiss} threat. Finishing it late pays half. A day with no misses and at least one main quest done gives +${RULES.goodDayBonus}.<br><br>
@@ -1276,6 +1281,62 @@ async function renderSync() {
   };
   if ($('fb-out')) $('fb-out').onclick = async () => { await signOutSync(); syncInfo = null; toast('Signed out. Saving on this device only'); renderSetup(); };
 }
+
+// ---------- Google Calendar sync ----------
+// Runs while the app is open and Google's hour-long token is still good;
+// after that, one tap on "Connect" gets a new one.
+let gBusy = false, gTimer = null, gMsg = '';
+function gcalSoon(ms = 4000) {
+  if (!state.gcal?.on || gBusy || !savedToken()) return;
+  clearTimeout(gTimer); gTimer = setTimeout(() => gcalRun(false), ms);
+}
+async function gcalRun(manual, token = savedToken()) {
+  if (gBusy || !state.gcal?.on) return;
+  if (!token) { if (manual) toast('Tap Connect to sign in to Google again'); renderGcal(); return; }
+  gBusy = true; gMsg = 'Syncing…'; renderGcal();
+  try {
+    const n = await gcalSync(token, state, {
+      today: tday(),
+      mkItem: f => ({ id: uid(), title: f.title, type: 'event', region: sortInput(f.title, now())[0]?.region || 'self', date: f.date, time: f.time, dur: f.dur, notes: f.notes, place: f.place, done: false, created: Date.now() }),
+    });
+    gMsg = n.sent || n.got || n.removed ? `Synced: ${n.sent} sent, ${n.got} received${n.removed ? `, ${n.removed} removed` : ''}` : 'Up to date';
+    if (n.sent || n.got || n.removed) { gBusy = false; commit(manual ? gMsg : null, { undoable: false }); }
+  } catch (e) {
+    console.warn(e);
+    if (e instanceof AuthError) { forgetToken(); gMsg = 'Google sign-in expired. Tap Connect.'; }
+    else gMsg = e.code === 'gcal/forbidden' ? 'Google refused. Is the Calendar API turned on for the project?' : `Sync failed: ${e.message}`;
+    if (manual) toast(gMsg);
+  }
+  gBusy = false; renderGcal();
+}
+function renderGcal() {
+  const box = $('gcal-box');
+  if (!box) return;
+  const g = state.gcal || {};
+  if (window.claude?.use) { box.innerHTML = '<div class="meta" style="margin:0">Google Calendar sync runs in the web app at its own address.</div>'; return; }
+  const live = !!savedToken();
+  const last = g.last ? new Date(g.last).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+  box.innerHTML = g.on
+    ? `<div class="row"><div><div class="ttl" style="font-size:17px">${live ? 'Connected' : 'Needs a quick sign-in'}</div><div class="meta">${esc(gMsg || (last ? `Last sync ${last}` : ''))}</div></div>
+         <div class="btns">${live ? '<button class="btn out" type="button" id="g-now">Sync now</button>' : '<button class="btn pri" type="button" id="g-conn">Connect</button>'}<button class="btn" type="button" id="g-off">Turn off</button></div></div>
+       <div class="row" style="padding:10px 0 0"><div><div class="ttl">Send quests too</div><div class="meta">Off sends only events; quests stay here.</div></div><button class="pill ${g.quests !== false ? 'on' : ''}" type="button" id="g-q" aria-pressed="${g.quests !== false}">${g.quests !== false ? 'On' : 'Off'}</button></div>
+       <div class="meta" style="margin-top:8px">Syncs while the app is open, covering 30 days back and 4 months ahead. Google signs the app out after about an hour, so tap Connect when it asks. Deleting an event on either side deletes it on both.</div>`
+    : `<div class="meta" style="margin:0 0 8px">Keep your Google Calendar and this app in step. Events you add in Google show up here, and your dated quests and events show up in Google. Uses your main calendar.</div>
+       <div class="btns"><button class="btn pri" type="button" id="g-conn">Connect Google Calendar</button></div>`;
+  const conn = $('g-conn');
+  if (conn) conn.onclick = async () => {
+    try {
+      const t = await connectGoogleCalendar();
+      state.gcal ||= { map: {} }; state.gcal.on = true; save(state);
+      gMsg = ''; await gcalRun(true, t);
+    } catch (e) { console.warn(e); gMsg = SIGNIN_HELP[e.code] || (e.code === 'gcal/no-token' ? 'Google gave no calendar access. Try again and tick the calendar box.' : `Couldn’t connect: ${e.message}`); toast(gMsg); renderGcal(); }
+  };
+  if ($('g-now')) $('g-now').onclick = () => gcalRun(true);
+  if ($('g-off')) $('g-off').onclick = () => { state.gcal.on = false; forgetToken(); gMsg = ''; save(state); renderGcal(); toast('Google Calendar sync is off. Nothing was deleted'); };
+  if ($('g-q')) $('g-q').onclick = () => { state.gcal.quests = state.gcal.quests === false; save(state); renderGcal(); gcalSoon(500); };
+}
+gcalSoon(2500);
+setInterval(() => { if (!document.hidden) gcalSoon(500); }, 5 * 60000);
 
 if ('serviceWorker' in navigator && !window.claude?.use && location.protocol === 'https:') {
   // Check for a new version on every load and switch to it right away.

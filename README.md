@@ -193,3 +193,11 @@ tests/rules.test.js    tests
 - Calendar import/export moved to Settings → Calendar.
 - Settings is a menu of sections.
 - Quests can carry link buttons (`item.links = [{label, url}]`), shown on the right of the quest. Files: `item.files` metadata, bytes in IndexedDB (js/links.js).
+
+## Google Calendar sync (two-way)
+
+Settings → Calendar → Connect Google Calendar. Uses the Firebase Google sign-in plus the
+`calendar.events` scope, and the Calendar REST API from the browser (free, no server).
+Logic is in `js/gcal.js` (tested in `tests/gcal.test.js`), the token in `js/gcal-auth.js`.
+One-time setup in Google Cloud (project `outpost-ec43d`): enable the Google Calendar API,
+add the `calendar.events` scope on the OAuth consent screen, and add yourself as a test user.

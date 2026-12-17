@@ -1,5 +1,10 @@
-// Paste the web app config from the Firebase console here (Project settings →
-// Your apps → Web app → SDK setup and configuration → Config), or paste it in
-// the app under SET → Sync. It is safe to commit: Firestore rules and sign-in
-// guard the data, not this config.
-export default null;
+// Firebase web config for the Outpost project. Safe to commit: sign-in and the
+// Firestore rules in firestore.rules guard the data, not this config.
+export default {
+  apiKey: 'AIzaSyDnEyAbGmCZeuS0zq8jqWAIZUBoZvb5N44',
+  authDomain: 'outpost-ec43d.firebaseapp.com',
+  projectId: 'outpost-ec43d',
+  storageBucket: 'outpost-ec43d.firebasestorage.app',
+  messagingSenderId: '1088357423015',
+  appId: '1:1088357423015:web:204e0a1383241a0a168882',
+};

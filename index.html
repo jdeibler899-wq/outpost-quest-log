@@ -15,9 +15,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/fx.css">
 </head>
 <body>
 <div id="app">
+  <div class="band" aria-hidden="true"></div>
+  <div class="ticker" id="ticker" aria-label="Outpost radio"><b>RADIO</b><div class="rail"><span></span></div><div class="sig" aria-hidden="true"><i></i><i></i><i></i><i></i></div></div>
 
   <!-- STAT -->
   <section class="screen" id="s-stat" data-tab="stat">
@@ -35,13 +38,13 @@
         <div class="box" style="flex:1.5">
           <div class="lbl">Happiness</div>
           <div class="row" style="justify-content:flex-start;align-items:baseline;gap:8px;margin-top:6px"><span class="big" id="hap"></span><span style="font-size:13px;color:var(--c2)">/ 100</span></div>
-          <div class="bar"><i id="hap-bar"></i></div>
+          <div class="seg" id="hap-seg"></div>
           <div class="meta" id="hap-note"></div>
         </div>
-        <div class="box">
+        <div class="box" id="thr-box">
           <div class="lbl">Threat</div>
           <div class="big" style="margin-top:6px" id="thr"></div>
-          <div class="bar"><i id="thr-bar"></i></div>
+          <div class="seg" id="thr-seg"></div>
           <div class="meta">Raid at 100</div>
         </div>
       </div>
@@ -206,12 +209,13 @@
   </section>
 
   <nav class="tabs" aria-label="Screens">
-    <div class="brand d-only">OUTPOST<small id="brand-sub">QUEST LOG v0.3</small></div>
+    <div class="brand d-only">OUTPOST<small id="brand-sub">QUEST LOG v0.4</small></div>
     <a href="#stat" data-go="stat"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="3.5"/><path d="M5 20c0-4 3-6.5 7-6.5s7 2.5 7 6.5"/></svg>STAT</a>
     <a href="#add" data-go="add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v10M7 12h10"/><rect x="3" y="3" width="18" height="18"/></svg>ADD</a>
     <a href="#cal" data-go="cal"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>CAL</a>
     <a href="#data" data-go="data"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>DATA</a>
     <a href="#setup" data-go="setup"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>SET</a>
+    <div class="radar" id="radar"></div>
   </nav>
 </div>
 

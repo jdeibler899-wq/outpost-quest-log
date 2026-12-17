@@ -1,4 +1,4 @@
-# Outpost quest log: web app v0.3
+# Outpost quest log: web app v0.4
 
 A retro terminal life organizer that runs your to-dos, reminders and calendar
 as a game. This is build step 1 of 3: web app now, then a native iPhone app
@@ -21,6 +21,16 @@ No API, no account and no server. Everything runs on your device.
 - **Phone (under 960px wide):** one column with tabs along the bottom, like the mockups.
 - **Desktop:** a sidebar on the left and multi-column screens. Today shows meters and perks, main quests and side quests side by side. The calendar becomes a full week board or month grid with item titles in each day. Capture shows the input and the sorted results next to each other.
 - **Desktop keys:** 1 to 5 switch screens, N jumps to quick capture, Ctrl+Enter (Cmd+Enter on Mac) sorts.
+
+## Look and feel
+
+- Boot-up sequence once per session (tap to skip), CRT vignette, optional scanlines with a rolling band and flicker.
+- Radio ticker across the top with live news from your quest log mixed with wasteland flavor.
+- Screen changes glitch in and items slide up one by one. Meters are segmented and count up or down.
+- Checking off a quest bursts sparks and floats your XP. Level ups, perks and raids get a full-screen banner.
+- Rank titles by level: Drifter, Scavenger, Tinkerer, Settler, Ranger, Pathfinder, Warden, Outpost Chief, Wasteland Legend.
+- Desktop sidebar radar with a blip for each open quest.
+- Synthesized sounds (no audio files) when Sound is on. All motion turns off with the system's reduce-motion setting.
 
 ## Sync across devices (Firebase, free plan)
 

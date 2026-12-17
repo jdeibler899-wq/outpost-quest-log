@@ -3,6 +3,7 @@ import { sortInput } from './parser.js';
 import { RULES, TYPES, newState, levelInfo, missCost, complete, habitCheck, fortify, rollover, weekReport, weekSummaryText, today, isOverdue, pickBonus, DEFAULT_REGIONS } from './game.js';
 import { loadLocal, save, adopt, connectRemote, remoteName, syncUser, signIn, signOutSync, firebaseConfig, setFirebaseConfig } from './store.js';
 import { toICS, fromICS } from './ics.js';
+import { boot, sfx, setSound, buzz, countTo, segments, burst, banner, enter, glitch, ticker, radar, rankFor } from './fx.js';
 
 {
 // ---------- state ----------
@@ -33,6 +34,25 @@ function commit(msg) {
   save(state);
   render();
   if (msg) toast(msg);
+  celebrate();
+}
+
+// Watch for big moments: level up, perk earned, raid.
+let seen = null;
+function marks() {
+  return { level: levelInfo(state.stats.xp).level, raids: state.log.filter(l => l.kind === 'raid').length, perks: state.habits.filter(h => h.earned).length };
+}
+function celebrate() {
+  const m = marks();
+  if (seen) {
+    if (m.raids > seen.raids) banner('raid', 'WARNING · OUTPOST RAIDED', 'RAID!', `Threat hit 100. Lost ${RULES.raidHappiness} happiness and some scrip. Defenses reset.`);
+    else if (m.level > seen.level) banner('level', `RANK: ${rankFor(m.level).toUpperCase()}`, `LEVEL ${m.level}`, `Next level at ${levelInfo(state.stats.xp).need} more XP. Keep moving, wanderer.`);
+    else if (m.perks > seen.perks) {
+      const h = state.habits.filter(x => x.earned).sort((a, b) => (b.earned > a.earned ? 1 : -1))[0];
+      banner('perk', 'PERK UNLOCKED', h ? h.perk.toUpperCase() : 'PERK', h ? `${h.name}: ${RULES.perkDays} days logged.` : '');
+    }
+  }
+  seen = m;
 }
 
 // ---------- feedback ----------
@@ -42,18 +62,9 @@ function toast(msg) {
   t.textContent = msg; t.classList.add('on');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 2200);
 }
-let actx;
 function blip(up = true) {
-  if (state.settings.haptics) try { navigator.vibrate?.(up ? 18 : [10, 40, 10]); } catch {}
-  if (!state.settings.sound) return;
-  try {
-    actx ||= new (window.AudioContext || window.webkitAudioContext)();
-    const o = actx.createOscillator(), g = actx.createGain();
-    o.type = 'square'; o.frequency.value = up ? 880 : 220;
-    if (up) o.frequency.setValueAtTime(1320, actx.currentTime + 0.06);
-    g.gain.setValueAtTime(0.06, actx.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + 0.16);
-    o.connect(g).connect(actx.destination); o.start(); o.stop(actx.currentTime + 0.17);
-  } catch {}
+  if (state.settings.haptics) buzz(up ? 18 : [10, 40, 10]);
+  sfx(up ? 'done' : 'undo');
 }
 const rewardText = r => [r.xp && `+${r.xp} XP`, r.scrip && `+${r.scrip} SCRIP`, r.happy && `+${r.happy} HAPPINESS`].filter(Boolean).join(' · ') || 'DONE';
 
@@ -83,14 +94,15 @@ function renderStat() {
   const day = tday(), s = state.stats, set = state.settings;
   $('stat-date').textContent = `${fmtDay(day)} · DAY ENDS ${fmtHour(set.dayEnd)}`;
   const lv = levelInfo(s.xp);
-  $('stat-level').textContent = `LVL ${lv.level} · ${lv.into}/${lv.need} XP`;
+  $('stat-level').innerHTML = `<span class="rank">${esc(rankFor(lv.level).toUpperCase())}</span>LVL ${lv.level} · ${lv.into}/${lv.need} XP`;
   $('stat-xpbar').style.width = lv.pct + '%';
-  $('stat-scrip').textContent = `${s.scrip} SCRIP`;
-  $('hap').textContent = s.happiness;
-  $('hap-bar').style.width = s.happiness + '%';
+  countTo($('stat-scrip'), s.scrip, v => `${v} SCRIP`);
+  countTo($('hap'), s.happiness);
+  segments($('hap-seg'), s.happiness, s.happiness < 30);
   $('hap-note').textContent = `A miss now costs -${missCost(s.missStreak)}`;
-  $('thr').textContent = s.threat;
-  $('thr-bar').style.width = Math.min(100, s.threat) + '%';
+  countTo($('thr'), s.threat);
+  segments($('thr-seg'), Math.min(100, s.threat), s.threat >= 60);
+  $('thr-box').classList.toggle('alarm', s.threat >= 60);
   const f = $('fortify');
   f.classList.toggle('hide', s.threat <= 0);
   f.disabled = s.scrip < RULES.fortifyCost;
@@ -270,11 +282,31 @@ function route() {
   }
   render();
   window.scrollTo(0, 0);
+  const sec = document.querySelector('.screen.on');
+  enter(sec); glitch(sec.querySelector('h1')); sfx('tab');
 }
 
 function render() {
   applySettings();
+  setSound(state.settings.sound);
+  renderChrome();
   ({ stat: renderStat, add: renderAdd, cal: renderCal, data: renderData, setup: renderSetup })[ui.tab]();
+}
+
+// Radio ticker and radar, built from real data.
+function renderChrome() {
+  const day = tday(), s = state.stats;
+  const open = state.items.filter(i => !i.done && (i.type === 'main' || i.type === 'side'));
+  const next = state.items.filter(i => i.type === 'main' && !i.done && i.date >= day).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))[0];
+  const late = state.items.filter(i => isOverdue(i, day)).length;
+  const facts = [
+    next ? `Next main quest: ${next.title}, ${next.date === day ? 'today' : fmtDay(next.date).toLowerCase()} at ${fmtTime(next.time) || 'end of day'}.` : 'No main quests on the board. Quiet day at the outpost.',
+    late ? `${late} overdue quest${late > 1 ? 's' : ''} out there. The settlers are muttering.` : 'No overdue quests. The settlers approve.',
+    s.threat >= 60 ? `Threat level ${s.threat}. Raiders spotted on the ridge. Fortify or finish main quests.` : `Threat level ${s.threat}. Perimeter quiet.`,
+    `Happiness at ${s.happiness}. ${s.happiness >= 75 ? 'Someone is playing the banjo again.' : s.happiness >= 45 ? 'Spirits holding.' : 'Morale is low. A win today would help.'}`,
+  ];
+  ticker($('ticker'), facts);
+  radar($('radar'), open.map(i => ({ id: i.id, title: i.title, main: i.type === 'main' })));
 }
 
 // ---------- sheets (dialogs) ----------
@@ -367,9 +399,14 @@ document.addEventListener('click', e => {
     case 'done': {
       if (!it) return;
       if (it.type === 'review') { toast('Sort it first: tap the title'); return; }
+      const box = btn.getBoundingClientRect();
       const r = complete(state, it.id, now());
       blip(!!r);
       commit(r ? rewardText(r) : 'Marked not done');
+      if (r) {
+        burst(box.left + box.width / 2, box.top, `+${r.xp} XP`);
+        document.querySelector(`.screen.on [data-id="${CSS.escape(it.id)}"]`)?.classList.add('pop');
+      }
       break;
     }
     case 'edit':
@@ -387,7 +424,9 @@ document.addEventListener('click', e => {
     case 'habit': {
       const h = state.habits.find(x => x.id === btn.closest('[data-hid]').dataset.hid);
       const had = h.days.includes(tday());
+      const box = btn.getBoundingClientRect();
       habitCheck(state, h.id, now()); blip(!had);
+      if (!had) burst(box.left + box.width / 2, box.top + 10, `+${RULES.reward.habit.xp} XP`);
       commit(had ? 'Unchecked' : h.earned === tday() ? `PERK EARNED: ${h.perk.toUpperCase()}` : `+${RULES.reward.habit.xp} XP · ${h.name}`);
       break;
     }
@@ -566,13 +605,32 @@ function loadDemo() {
 
 // ---------- boot ----------
 addEventListener('hashchange', route);
-rollover(state, now()).forEach(m => setTimeout(() => toast(m), 400));
+seen = marks();
+const bootEvents = rollover(state, now());
 save(state);
+{
+  const lv = levelInfo(state.stats.xp), d = tday();
+  const due = state.items.filter(i => i.type === 'main' && !i.done && i.date && i.date <= d).length;
+  boot([
+    'OUTPOST OS v0.4  ·  PERSONAL TERMINAL',
+    '(C) 2026 OUTPOST COUNCIL. NO WARRANTY. MAYBE SOME.',
+    '',
+    `> MEMORY CHECK ............ OK`,
+    `> SYNCING QUEST LOG ....... ${state.items.length} RECORDS`,
+    `> WANDERER ................ LVL ${lv.level} ${rankFor(lv.level).toUpperCase()}`,
+    `> SETTLEMENT HAPPINESS .... ${state.stats.happiness}%`,
+    `> MAIN QUESTS DUE ......... ${due}`,
+    `> PERIMETER ............... ${state.stats.threat >= 60 ? 'HOSTILES NEAR' : 'SECURE'}`,
+    '',
+    'WELCOME BACK.',
+  ], () => { bootEvents.forEach((m, i) => setTimeout(() => toast(m), 300 + i * 2400)); celebrate(); });
+}
 route();
 setInterval(() => {
   const ev = rollover(state, now());
   if (ev.length || state.lastDay) { save(state); render(); }
   ev.forEach(m => toast(m));
+  if (ev.length) celebrate();
 }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { rollover(state, now()); render(); } });
 

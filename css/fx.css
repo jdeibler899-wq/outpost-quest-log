@@ -1,0 +1,99 @@
+/* Effects layer: CRT look, boot sequence, transitions and reward animations.
+   Everything here is turned off under prefers-reduced-motion. */
+
+/* ---- CRT: vignette, phosphor flicker, rolling band ---- */
+#app::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:49;
+  background:radial-gradient(ellipse at center,transparent 58%,rgba(0,0,0,.55) 100%)}
+@media(min-width:960px){#app::before{left:220px}}
+:root[data-scan=on] #app::after{animation:flick 6s infinite steps(1)}
+.band{position:fixed;left:0;right:0;height:120px;pointer-events:none;z-index:51;opacity:0;
+  background:linear-gradient(to bottom,transparent,color-mix(in srgb,var(--c) 7%,transparent),transparent)}
+:root[data-scan=on] .band{opacity:1;animation:roll 7s linear infinite}
+@keyframes roll{from{top:-120px}to{top:100%}}
+@keyframes flick{0%,100%{opacity:1}47%{opacity:.85}48%{opacity:1}83%{opacity:.92}}
+body.on #app{animation:glowpulse 5s ease-in-out infinite}
+@keyframes glowpulse{50%{filter:brightness(1.06)}}
+
+/* ---- boot sequence ---- */
+#boot{position:fixed;inset:0;z-index:100;background:#000;display:flex;align-items:center;justify-content:center;cursor:pointer}
+#boot .scr{width:min(560px,92vw);font:14px/1.6 var(--mono);color:var(--c);text-shadow:var(--glow);white-space:pre-wrap;animation:poweron .5s ease-out both;transform-origin:center}
+#boot .logo{font:700 clamp(44px,12vw,72px)/1 var(--head);letter-spacing:6px;margin-bottom:14px}
+#boot .cur{display:inline-block;width:9px;height:16px;background:var(--c);vertical-align:-3px;animation:blink 1s steps(1) infinite}
+#boot .skip{position:absolute;bottom:calc(24px + env(safe-area-inset-bottom));left:0;right:0;text-align:center;font:12px var(--mono);letter-spacing:2px;color:var(--c3)}
+#boot.out{animation:poweroff .45s ease-in forwards}
+@keyframes poweron{0%{transform:scale(1,.004);filter:brightness(4)}45%{transform:scale(1,.004)}100%{transform:scale(1,1);filter:none}}
+@keyframes poweroff{0%{opacity:1}60%{transform:scale(1,.004);filter:brightness(3)}100%{transform:scale(0,.004);opacity:0}}
+@keyframes blink{50%{opacity:0}}
+
+/* ---- radio ticker ---- */
+.ticker{position:sticky;top:0;z-index:15;display:flex;align-items:center;gap:10px;height:30px;padding:0 0 0 12px;
+  border-bottom:1px solid var(--c4);background:var(--panel);overflow:hidden;font-size:12px;letter-spacing:1px}
+.ticker b{flex:none;color:var(--bg);background:var(--c);padding:1px 6px;font-weight:700;text-shadow:none}
+.ticker .rail{flex:1;overflow:hidden;white-space:nowrap;mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent)}
+.ticker .rail span{display:inline-block;padding-left:100%;animation:tick var(--dur,40s) linear infinite;color:var(--c2)}
+.ticker .rail span i{font-style:normal;color:var(--c);margin:0 18px}
+@keyframes tick{to{transform:translateX(-100%)}}
+.ticker .sig{flex:none;display:flex;gap:2px;align-items:flex-end;height:14px;margin-right:12px}
+.ticker .sig i{width:3px;background:var(--c);animation:sig 1.2s ease-in-out infinite}
+.ticker .sig i:nth-child(2){animation-delay:.2s}.ticker .sig i:nth-child(3){animation-delay:.4s}.ticker .sig i:nth-child(4){animation-delay:.6s}
+@keyframes sig{0%,100%{height:30%}50%{height:100%}}
+@media(min-width:960px){header.top{top:30px}}
+
+/* ---- screen transitions ---- */
+.screen.on.enter{animation:scrin .38s cubic-bezier(.2,.8,.2,1) both}
+@keyframes scrin{0%{opacity:0;transform:translateY(8px);filter:blur(2px) brightness(2)}40%{opacity:1}100%{transform:none;filter:none}}
+.enter .rise{animation:rise .42s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i,0) * 45ms)}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.glitch{animation:glitch .28s steps(2) 1}
+@keyframes glitch{0%{transform:translateX(0);clip-path:inset(0)}25%{transform:translateX(-3px);clip-path:inset(20% 0 50% 0)}50%{transform:translateX(3px);clip-path:inset(60% 0 10% 0)}75%{transform:translateX(-1px);clip-path:inset(0)}}
+
+/* ---- meters ---- */
+.seg{display:grid;grid-template-columns:repeat(20,minmax(0,1fr));gap:2px;margin-top:8px;height:12px}
+.seg i{background:var(--c4);transition:background .3s}
+.seg i.on{background:var(--c);box-shadow:var(--glow)}
+.seg.hot i.on{animation:hot 1s steps(1) infinite}
+@keyframes hot{50%{opacity:.35}}
+.box.alarm{border-color:var(--c);animation:alarm 1.4s ease-in-out infinite}
+@keyframes alarm{50%{box-shadow:0 0 0 1px var(--c),0 0 18px color-mix(in srgb,var(--c) 35%,transparent)}}
+.rank{display:block;width:fit-content;margin:0 0 4px auto;border:1px solid var(--c3);padding:1px 6px;color:var(--c)}
+@media(min-width:960px){.rank{display:inline-block;margin:0 6px 0 0}}
+
+/* ---- rewards ---- */
+.item.pop{animation:pop .5s cubic-bezier(.2,.9,.3,1.4)}
+@keyframes pop{30%{transform:scale(1.025);background:color-mix(in srgb,var(--c) 22%,transparent)}100%{transform:none}}
+.done .chk svg path{stroke-dasharray:20;stroke-dashoffset:0}
+.pop .chk svg path{animation:draw .35s ease-out both}
+@keyframes draw{from{stroke-dashoffset:20}}
+.float{position:fixed;z-index:70;pointer-events:none;font:700 18px var(--head);letter-spacing:1px;color:var(--c);text-shadow:var(--glow);animation:floatup 1.2s ease-out forwards;white-space:nowrap}
+@keyframes floatup{0%{opacity:0;transform:translate(-50%,0) scale(.8)}15%{opacity:1;transform:translate(-50%,-10px) scale(1.1)}100%{opacity:0;transform:translate(-50%,-70px) scale(1)}}
+.spark{position:fixed;z-index:69;width:4px;height:4px;background:var(--c);pointer-events:none;box-shadow:var(--glow);animation:spark .7s ease-out forwards}
+@keyframes spark{to{transform:translate(var(--dx),var(--dy));opacity:0}}
+
+#banner{position:fixed;inset:0;z-index:90;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.72);cursor:pointer}
+#banner.on{display:flex}
+#banner .card{border:2px solid var(--c);background:var(--bg);padding:26px 34px;text-align:center;min-width:min(420px,88vw);animation:stamp .55s cubic-bezier(.2,.9,.3,1.3) both;box-shadow:0 0 40px color-mix(in srgb,var(--c) 30%,transparent)}
+#banner .k{font-size:13px;letter-spacing:3px;color:var(--c2)}
+#banner .t{font:700 clamp(40px,10vw,64px)/1 var(--head);letter-spacing:4px;margin:10px 0 6px;animation:shimmer 1.6s linear infinite}
+#banner .s{font-size:14px;color:var(--soft)}
+#banner .icon{width:84px;height:84px;margin:0 auto 6px}
+#banner .icon svg{width:100%;height:100%;fill:none;stroke:var(--c);stroke-width:3;animation:spin 6s linear infinite}
+@keyframes stamp{0%{transform:scale(2.2) rotate(-4deg);opacity:0}60%{transform:scale(.96);opacity:1}100%{transform:none}}
+@keyframes shimmer{50%{text-shadow:0 0 18px var(--c),0 0 40px color-mix(in srgb,var(--c) 50%,transparent)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ---- desktop radar ---- */
+.radar{display:none}
+@media(min-width:960px){
+  .radar{display:block;margin-top:auto;padding:20px 22px 0;align-self:stretch}
+  nav.tabs .radar svg{width:100%;height:176px;display:block;stroke-width:1}
+  .radar .sweep{transform-origin:100px 100px;animation:spin 4s linear infinite}
+  .radar .blip{animation:blipfade 4s linear infinite}
+  .radar .lbl{text-align:center;margin-top:8px}
+}
+@keyframes blipfade{0%,100%{opacity:.25}10%{opacity:1}}
+
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important}
+  #boot{display:none}
+  .float,.spark{display:none}
+}

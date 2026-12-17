@@ -2,6 +2,8 @@ import { dayKey, addDays, fromKey, weekStart, fmtDay, fmtTime, fmtHour, dowName,
 import { sortInput, parseChunk } from './parser.js';
 import { RULES, TYPES, newState, levelInfo, missCost, complete, habitCheck, fortify, rollover, weekReport, weekSummaryText, today, isOverdue, pickBonus, DEFAULT_REGIONS, REGION_COLORS, itemsOn } from './game.js';
 import { ICONS, iconFor, iconSvg } from './icons.js';
+import { mapsUrl, attachPlaceSearch, resolvePlace } from './places.js';
+import * as notify from './notify.js';
 import { describe as repeatText, track, grid, cleanRule, occursOn } from './repeat.js';
 import { loadLocal, save, adopt, connectRemote, remoteName, syncUser, signIn, signOutSync, firebaseConfig, setFirebaseConfig, syncError, firebaseHandle } from './store.js';
 import { mountInbox, inboxKeyFromHash } from './inbox.js';
@@ -19,6 +21,7 @@ function migrate(s) {
   const base = newState();
   s.settings = { ...base.settings, ...s.settings };
   if (!Array.isArray(s.settings.regions) || !s.settings.regions.length) s.settings.regions = DEFAULT_REGIONS.map(r => ({ ...r }));
+  s.settings.notify ||= { on: false, lead: 10 };
   for (const r of s.settings.regions) r.color ||= DEFAULT_REGIONS.find(d => d.id === r.id)?.color || '#5B6660';
   s.stats = { ...base.stats, ...s.stats };
   if (!s.settings.look6) { s.settings.theme = 'field'; s.settings.look6 = true; } // v0.6: move everyone to the new default look once
@@ -31,9 +34,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const regionName = id => state.settings.regions.find(r => r.id === id)?.name || 'Unsorted';
 const regionColor = id => state.settings.regions.find(r => r.id === id)?.color || '#8F978F';
-const mapsUrl = place => `https://maps.apple.com/?q=${encodeURIComponent(place)}`;
 const PIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg>';
-const placeLink = place => place ? `<a class="place" href="${esc(mapsUrl(place))}" target="_blank" rel="noopener" aria-label="Open ${esc(place)} in Apple Maps">${PIN}<span>${esc(place)}</span></a>` : '';
+const placeLink = (place, geo) => place ? `<a class="place ${geo ? 'exact' : ''}" href="${esc(mapsUrl(place, geo))}" target="_blank" rel="noopener" aria-label="Open ${esc(place)} in Apple Maps" title="${esc(geo?.addr || 'Search Apple Maps for this')}">${PIN}<span>${esc(place)}${geo?.addr ? `<em> · ${esc(geo.addr.split(',')[0])}</em>` : ''}</span></a>` : '';
 const now = () => new Date();
 const tday = () => today(state, now());
 const byTime = (a, b) => (a.time || '00:00').localeCompare(b.time || '00:00');
@@ -152,7 +154,7 @@ function itemRow(it, { showDate = false, cls = '' } = {}) {
   return `<div class="item ${it.done ? 'done' : ''} ${late ? 'late' : ''} ${it.repeat ? 'rpt' : ''} ${cls}" style="--rc:${esc(regionColor(it.region))}" data-id="${esc(it.id)}"${it.occ ? ` data-occ="${it.occ}"` : ''}>
     <button class="chk" type="button" data-act="done" aria-label="${it.done ? 'Mark not done' : 'Mark done'}: ${esc(it.title)}">${CHECK}</button>
     <span class="ico" title="${esc(ICONS[iconFor(it)][0])}">${iconSvg(iconFor(it))}</span>
-    <div class="mid"><button class="grow" type="button" data-act="edit"><div class="ttl">${esc(it.title)}</div><div class="meta">${esc(meta)}</div></button>${placeLink(it.place)}</div>
+    <div class="mid"><button class="grow" type="button" data-act="edit"><div class="ttl">${esc(it.title)}</div><div class="meta">${esc(meta)}</div></button>${placeLink(it.place, it.geo)}</div>
     <div class="when">${esc(when)}</div></div>`;
 }
 const empty = t => `<div class="empty">${esc(t)}</div>`;
@@ -256,6 +258,14 @@ function quickPreview() {
     chip(i, 'place', p.place ? p.place : '+ Place'),
   ].join('')).join('<span class="sep">+</span>');
 }
+// Typed places get real coordinates in the background when a close match is found.
+function pinPlaces(items) {
+  for (const it of items) if (it.place && !it.geo) resolvePlace(it.place).then(g => {
+    if (!g) return;
+    const live = state.items.find(x => x.id === it.id);
+    if (live && live.place === it.place && !live.geo) { live.geo = { lat: g.lat, lon: g.lon, addr: g.addr }; save(state); committed = JSON.stringify(state); render(); }
+  });
+}
 function closePop() { $('qa-pop')?.remove(); }
 function openPop(chipEl) {
   closePop();
@@ -272,21 +282,25 @@ function openPop(chipEl) {
     time: `<label class="f"><span class="lbl">Time</span><input type="time" data-k="time" value="${esc(p.time || '')}"></label>
       <div class="pop-quick">${[['9 AM', '09:00'], ['Noon', '12:00'], ['5 PM', '17:00'], ['7 PM', '19:00'], ['No time', '']].map(([t, v]) => `<button type="button" class="btn" data-set-time="${v}">${t}</button>`).join('')}</div>`,
     region: `<div class="lbl">Region</div><div class="pop-regs">${state.settings.regions.map(r => `<button type="button" class="btn reg-pick ${r.id === p.region ? 'on' : ''}" style="--rc:${esc(r.color)}" data-set-region="${esc(r.id)}">${esc(r.name)}</button>`).join('')}</div>`,
-    place: `<label class="f"><span class="lbl">Place</span><input type="text" data-k="place" value="${esc(p.place || '')}" placeholder="Olive Garden, the library…"></label>
-      ${p.place ? `<a class="place" href="${esc(mapsUrl(p.place))}" target="_blank" rel="noopener">${PIN}<span>Check in Apple Maps</span></a>` : ''}`,
+    place: `<label class="f"><span class="lbl">Place</span><input type="text" data-k="place" id="qa-place" value="${esc(p.place || '')}" placeholder="Search places near you" autocomplete="off"></label>
+      <div id="qa-maps">${placeLink(p.place, p.geo)}</div>`,
   }[f];
   pop.innerHTML = body + `<div class="pop-foot"><button type="button" class="btn pri" data-pop-done>Done</button></div>`;
   $('qa-chips').after(pop);
   const fix = qaFix[i];
   const update = () => { quickPreview(); const again = $('qa-chips').querySelector(`[data-qa="${i}"][data-f="${f}"]`); again?.classList.add('flash'); };
   pop.addEventListener('change', e => {
-    const k = e.target.dataset.k; if (!k) return;
+    const k = e.target.dataset.k; if (!k || k === 'place') return;
     let v = e.target.value;
     if (k === 'repeat') v = v === 'none' ? null : v === 'custom' ? p.repeat : cleanRule(PRESETS[v], p.date || tday());
     fix[k] = v === '' ? null : v;
     update();
   });
-  pop.addEventListener('input', e => { if (e.target.dataset.k === 'place') { fix.place = e.target.value.trim() || null; update(); } });
+  if ($('qa-place')) attachPlaceSearch($('qa-place'), ({ name, geo }, typing) => {
+    fix.place = name; fix.geo = geo; update();
+    $('qa-maps').innerHTML = placeLink(name, geo);
+    if (!typing) { closePop(); $('qa').focus(); }
+  });
   pop.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     if ('setDate' in b.dataset) { fix.date = b.dataset.setDate || null; if (!fix.date) fix.repeat = null; update(); closePop(); $('qa').focus(); }
@@ -294,7 +308,7 @@ function openPop(chipEl) {
     else if ('setRegion' in b.dataset) { fix.region = b.dataset.setRegion; update(); closePop(); $('qa').focus(); }
     else if ('popDone' in b.dataset) { closePop(); $('qa').focus(); }
   });
-  pop.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); e.target.dispatchEvent(new Event('change', { bubbles: true })); closePop(); $('qa').focus(); } });
+  pop.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input') && !e.defaultPrevented) { e.preventDefault(); e.target.dispatchEvent(new Event('change', { bubbles: true })); closePop(); $('qa').focus(); } });
   pop.querySelector('input,select')?.focus();
 }
 $('qa-chips').addEventListener('click', e => { const c = e.target.closest('[data-qa]'); if (c) { e.stopPropagation(); $('qa-pop') && $('qa-pop').dataset.for === c.dataset.qa + c.dataset.f ? closePop() : (openPop(c), $('qa-pop') && ($('qa-pop').dataset.for = c.dataset.qa + c.dataset.f)); } });
@@ -304,8 +318,9 @@ function quickAdd() {
   const items = qaItems();
   if (!items.length) return;
   const added = [];
-  for (const d of items) added.push({ id: uid(), title: d.title, type: d.type === 'review' ? 'side' : d.type, region: d.region, date: d.date, time: d.time, notes: '', done: false, created: Date.now(), ...(d.place ? { place: d.place } : {}), ...(d.repeat ? { repeat: d.repeat, hits: {} } : {}) });
+  for (const d of items) added.push({ id: uid(), title: d.title, type: d.type === 'review' ? 'side' : d.type, region: d.region, date: d.date, time: d.time, notes: '', done: false, created: Date.now(), ...(d.place ? { place: d.place, ...(d.geo ? { geo: d.geo } : {}) } : {}), ...(d.repeat ? { repeat: d.repeat, hits: {} } : {}) });
   state.items.push(...added);
+  pinPlaces(added);
   $('qa').value = ''; qaFix = []; closePop(); quickPreview();
   pickBonus(state, tday());
   blip();
@@ -445,6 +460,7 @@ function renderSetup() {
     <span class="lbl" style="color:${c}">${s.theme === id ? 'Active' : ''}</span></button>`).join('');
   const pill = (id, on, txt) => { const b = $(id); b.textContent = txt ?? (on ? 'On' : 'Off'); b.classList.toggle('on', !!on); b.setAttribute('aria-pressed', !!on); };
   pill('t-scan', s.scanlines); pill('t-glow', s.glow !== 'off', s.glow[0].toUpperCase() + s.glow.slice(1)); pill('t-hap', s.haptics); pill('t-snd', s.sound);
+  renderNotify();
   const end = $('t-end');
   if (!end.options.length) end.innerHTML = [0, 1, 2, 3, 4, 5, 6].map(h => `<option value="${h}">${fmtHour(h)}</option>`).join('');
   end.value = String(s.dayEnd);
@@ -477,6 +493,7 @@ function route() {
 
 function render() {
   applySettings();
+  notify.schedule(state, itemsOn, fmtTime);
   setSound(state.settings.sound);
   renderChrome();
   ({ stat: renderStat, add: renderAdd, cal: renderCal, data: renderData, setup: renderSetup })[ui.tab]();
@@ -517,6 +534,7 @@ form.addEventListener('submit', e => {
 });
 sheet.addEventListener('click', e => { if (e.target === sheet) sheet.close(); });
 
+let sheetGeo = null;
 function editSheet(it, { isNew = false, isDraft = false } = {}, onSave, onDelete) {
   const regs = state.settings.regions.map(r => `<option value="${esc(r.id)}" ${r.id === it.region ? 'selected' : ''}>${esc(r.name)}</option>`).join('');
   const types = Object.entries(TYPES).map(([k, v]) => `<option value="${k}" ${k === it.type ? 'selected' : ''}>${v}</option>`).join('');
@@ -531,10 +549,15 @@ function editSheet(it, { isNew = false, isDraft = false } = {}, onSave, onDelete
     ${repeatFields(it)}
     ${it.repeat && it.hits && !isDraft ? historyBlock(it) : ''}
     <div class="grid2">
-      <label class="f"><span class="lbl">Place</span><input type="text" name="place" id="e-place" value="${esc(it.place || '')}" placeholder="Optional" autocomplete="off"></label>
+      <label class="f"><span class="lbl">Place</span><input type="text" name="place" id="e-place" value="${esc(it.place || '')}" placeholder="Search places" autocomplete="off"></label>
       <label class="f"><span class="lbl">Icon</span><select name="icon" id="e-icon"><option value="">Auto (${esc(ICONS[iconFor({ ...it, icon: null })][0])})</option>${Object.entries(ICONS).map(([k, [t]]) => `<option value="${k}" ${it.icon === k ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
     </div>
-    <div id="e-maps">${placeLink(it.place)}</div>
+    <div id="e-maps">${placeLink(it.place, it.geo)}</div>
+    <label class="f"><span class="lbl">Alert</span><select name="alert" id="e-alert">
+      <option value="">Default (${esc(notify.LEADS.find(l => l[0] === +(state.settings.notify?.lead ?? 10))?.[1].toLowerCase() || '10 min before')})</option>
+      <option value="none" ${it.alert === 'none' ? 'selected' : ''}>No alert</option>
+      ${notify.LEADS.map(([m, t]) => `<option value="${m}" ${it.alert !== undefined && it.alert !== null && it.alert !== 'none' && +it.alert === m ? 'selected' : ''}>${t}</option>`).join('')}
+    </select></label>
     <label class="f"><span class="lbl">Notes</span><textarea name="notes" id="e-notes" style="min-height:70px;border-color:var(--c3)">${esc(it.notes || '')}</textarea></label>
     <div class="btns"><button class="btn pri wide" value="save">Save</button>${onDelete ? '<button class="btn" value="delete" formnovalidate>Delete</button>' : ''}<button class="btn" value="cancel" formnovalidate>Cancel</button></div>`,
   (v, d) => {
@@ -544,10 +567,11 @@ function editSheet(it, { isNew = false, isDraft = false } = {}, onSave, onDelete
     const p = parseChunk(title, now());
     if ((p.date || p.time) && (p.date || null) === (d.date || null) && (!p.time || p.time === d.time)) title = p.title;
     const repeat = readRepeat(d.date || tday());
-    onSave({ title, type: d.type, region: d.region || null, date: (repeat && !d.date) ? tday() : d.date || null, time: d.time || null, notes: d.notes.trim(), repeat, place: d.place.trim() || null, icon: d.icon || null });
+    onSave({ title, type: d.type, region: d.region || null, date: (repeat && !d.date) ? tday() : d.date || null, time: d.time || null, notes: d.notes.trim(), repeat, place: d.place.trim() || null, geo: d.place.trim() ? sheetGeo : null, icon: d.icon || null, alert: d.alert === '' ? null : d.alert === 'none' ? 'none' : +d.alert });
   });
   wireRepeat();
-  $('e-place').addEventListener('input', () => { $('e-maps').innerHTML = placeLink($('e-place').value.trim()); });
+  sheetGeo = it.geo || null;
+  attachPlaceSearch($('e-place'), ({ name, geo }) => { sheetGeo = geo; $('e-maps').innerHTML = placeLink(name, geo); });
   liveFill(isNew);
 }
 
@@ -646,7 +670,7 @@ function liveFill(isNew) {
     if (p.date) set('e-date', p.date);
     if (p.time) set('e-time', p.time);
     if (isNew && p.type !== 'review') { set('e-type', p.type); if (p.region) set('e-region', p.region); }
-    if (p.place && !$('e-place').value) { $('e-place').value = p.place; $('e-maps').innerHTML = placeLink(p.place); }
+    if (p.place && !$('e-place').value) { $('e-place').value = p.place; $('e-maps').innerHTML = placeLink(p.place, null); }
     if (p.repeat && !touched.has('e-rep')) { setRepeatFields(p.repeat, p.date); $('e-rep').dispatchEvent(new Event('change')); setRepeatFields(p.repeat, p.date); }
     hint.textContent = p.date || p.time ? `Detected: ${[p.repeat && repeatText(p.repeat, p.date), p.date && fmtDay(p.date), p.time && fmtTime(p.time), isNew && p.type !== 'review' && TYPES[p.type]].filter(Boolean).join(' · ')}` : '';
   };
@@ -724,7 +748,7 @@ document.addEventListener('click', e => {
         // moving a missed quest to a new date gives it a fresh deadline
         if (patch.date !== it.date && (!patch.date || patch.date >= tday())) it.penalized = null;
         if (patch.repeat) { it.hits ||= {}; it.done = false; it.doneDay = null; } else delete it.repeat;
-        Object.assign(it, patch); if (!patch.repeat) delete it.repeat; pickBonus(state, tday()); commit('Saved');
+        Object.assign(it, patch); if (!patch.repeat) delete it.repeat; for (const k of ['geo', 'alert', 'icon']) if (it[k] == null) delete it[k]; pickBonus(state, tday()); commit('Saved');
       },
         () => { state.items = state.items.filter(i => i !== it); commit('Deleted'); });
       break;
@@ -839,7 +863,9 @@ $('discard').onclick = () => { drafts = []; renderAdd(); };
 $('cap-manual').onclick = () => editSheet({ title: '', type: 'main', region: 'work', date: tday(), time: '17:00' }, { isNew: true }, patch => {
   if (!patch.repeat) delete patch.repeat;
   const it = { id: uid(), ...patch, done: false, created: Date.now(), ...(patch.repeat ? { hits: {} } : {}) };
+  for (const k of ['geo', 'alert', 'icon', 'place']) if (it[k] == null) delete it[k];
   state.items.push(it);
+  pinPlaces([it]);
   if (patch.type === 'side') pickBonus(state, tday());
   const f = filedMsg([it]); commit(f.msg, { go: f.go });
 });
@@ -877,6 +903,27 @@ $('copy-sum').onclick = () => copyText(weekSummaryText(state, now()), 'Week summ
 $('t-scan').onclick = () => { state.settings.scanlines = !state.settings.scanlines; commit(); };
 $('t-glow').onclick = () => { const g = ['off', 'low', 'high']; state.settings.glow = g[(g.indexOf(state.settings.glow) + 1) % 3]; commit(); };
 $('t-hap').onclick = () => { state.settings.haptics = !state.settings.haptics; commit(); blip(); };
+function renderNotify() {
+  const n = state.settings.notify || {}, perm = notify.permission();
+  const on = n.on && perm === 'granted';
+  const b = $('t-notify'); b.textContent = on ? 'On' : 'Off'; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+  const lead = $('t-lead');
+  if (!lead.options.length) lead.innerHTML = notify.LEADS.map(([m, l]) => `<option value="${m}">${l}</option>`).join('');
+  lead.value = String(n.lead ?? 10); lead.disabled = !on;
+  const hint = $('notify-hint');
+  hint.textContent = perm === 'unsupported' ? (notify.isiPhone() && !notify.standalone() ? 'On iPhone, add this site to your Home Screen first (Share, then Add to Home Screen), then open it from there.' : 'This browser can\'t show notifications.')
+    : perm === 'denied' ? 'Notifications are blocked for this site. Turn them on in your browser or phone settings.'
+    : on ? 'Alerts arrive while the app is open or in the background. If it was closed, you get a recap when you open it.'
+    : notify.isiPhone() && !notify.standalone() ? 'On iPhone, alerts need the Home Screen version (Share, then Add to Home Screen).' : 'Get an alert before anything with a time.';
+}
+$('t-notify').onclick = async () => {
+  const n = state.settings.notify ||= { on: false, lead: 10 };
+  if (n.on && notify.permission() === 'granted') { n.on = false; commit('Alerts off'); return; }
+  const p = await notify.ask();
+  if (p === 'granted') { n.on = true; commit('Alerts on'); }
+  else renderNotify();
+};
+$('t-lead').onchange = e => { state.settings.notify.lead = +e.target.value; commit(); };
 $('t-snd').onclick = () => { state.settings.sound = !state.settings.sound; commit(); blip(); };
 $('t-end').onchange = e => {
   // keep the current game day stable when the rule changes
@@ -990,7 +1037,7 @@ save(state);
   const lv = levelInfo(state.stats.xp), d = tday();
   const due = state.items.filter(i => i.type === 'main' && !i.done && i.date && i.date <= d).length;
   boot([
-    'OUTPOST OS v0.8  ·  PERSONAL TERMINAL',
+    'OUTPOST OS v0.9  ·  PERSONAL TERMINAL',
     '(C) 2026 OUTPOST COUNCIL. NO WARRANTY. MAYBE SOME.',
     '',
     `> MEMORY CHECK ............ OK`,
@@ -1001,7 +1048,11 @@ save(state);
     `> PERIMETER ............... ${state.stats.threat >= 60 ? 'HOSTILES NEAR' : 'SECURE'}`,
     '',
     'WELCOME BACK.',
-  ], () => { bootEvents.forEach((m, i) => setTimeout(() => toast(m), 300 + i * 2400)); celebrate(); });
+  ], () => {
+    const missed = notify.missedSinceLastOpen(state, itemsOn);
+    if (missed.length) bootEvents.push(missed.length === 1 ? `Missed alert: ${missed[0].it.title} at ${fmtTime(missed[0].it.time)}` : `Missed ${missed.length} alerts: ${missed.slice(0, 3).map(a => a.it.title).join(', ')}${missed.length > 3 ? '…' : ''}`);
+    bootEvents.forEach((m, i) => setTimeout(() => toast(m), 300 + i * 2400)); celebrate();
+  });
 }
 // Email summary card (js/inbox.js). Its key arrives once through an #inbox=KEY link.
 const inbox = mountInbox($('inbox-card'), { getKey: () => state.settings.inboxKey, getFirebase: firebaseHandle, toast });
@@ -1021,7 +1072,12 @@ setInterval(() => {
   ev.forEach(m => toast(m));
   if (ev.length) celebrate();
 }, 60000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { rollover(state, now()); render(); } });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  rollover(state, now()); render();
+  const missed = notify.missedSinceLastOpen(state, itemsOn);
+  if (missed.length) toast(missed.length === 1 ? `Missed alert: ${missed[0].it.title}` : `Missed ${missed.length} alerts`);
+});
 
 function startSync() {
   return connectRemote(() => state, merged => {

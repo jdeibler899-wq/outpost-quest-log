@@ -260,3 +260,14 @@ dialog form{padding:18px;display:flex;flex-direction:column;gap:12px}
 .sw-dot.on{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--dc)}
 .rdot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--rc);margin-right:6px;vertical-align:1px}
 .reg .bar>i{background:var(--rc)}
+
+/* v0.9 place search + alerts */
+.psug{display:flex;flex-direction:column;border:1px solid var(--c3);margin-top:4px;max-height:260px;overflow:auto;background:var(--bg)}
+.psug-i{all:unset;cursor:pointer;display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-top:1px solid var(--c4)}
+.psug-i:first-child{border-top:0}
+.psug-i b{font-weight:600}
+.psug-i span{font-size:12px;opacity:.7}
+.psug-i:is(:hover,.on){background:var(--c4)}
+.psug-src{font-size:11px;opacity:.6;padding:6px 10px}
+.place.exact::before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;margin-right:5px;vertical-align:middle}
+#notify-hint{border-top:0;display:block}

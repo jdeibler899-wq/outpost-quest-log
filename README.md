@@ -121,6 +121,13 @@ tests/rules.test.js    tests
 3. Native iPhone app with Apple Calendar and Reminders sync.
 4. Apple Watch: today's main quests, voice capture, happiness number.
 
+## v0.9: real places and alerts
+
+- **Place search.** Typing a place (quick-add place chip or the edit sheet) searches real places near you through Photon (free OpenStreetMap search). Picking one saves its coordinates in `item.geo`, so the Apple Maps link opens the exact spot. Places typed without picking get matched to the closest result in the background.
+- **Alerts.** Settings → Alerts turns on notifications, with a default lead time; each task can override it (Alert in the edit sheet). Alerts fire while the app is open or in the background. Opening the app after it was closed shows a recap of missed alerts. On iPhone, notifications need the Home Screen version (iOS 16.4+).
+- Alerts with the app fully closed wait for the native iPhone app (decided 2026-12-17).
+- Logic: `js/places.js`, `js/notify.js` (`alertsBetween` is tested in `tests/notify.test.js`).
+
 ## v0.8.1: where did it go?
 - Filing anything shows where it landed ("Call mom: in Coming up, Tue 22 Dec") with a Show button that jumps there and highlights it.
 - Today has a "Coming up · next 7 days" list, so reminders and quests for later this week stay in sight.

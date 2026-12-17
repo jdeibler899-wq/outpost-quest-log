@@ -57,6 +57,7 @@ export function newState(now = new Date()) {
     settings: {
       theme: 'field', scanlines: false, glow: 'low', haptics: true, sound: false,
       dayEnd: 4, regions: DEFAULT_REGIONS.map(r => ({ ...r })), name: '',
+      notify: { on: false, lead: 10 },
     },
   };
 }

@@ -42,12 +42,12 @@ const CHECK = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 7.5l3.2 3
 // Undo: every commit remembers the state before it.
 const undoStack = [];
 let committed = null;          // JSON of the state after the last commit
-function commit(msg, { undoable = true } = {}) {
+function commit(msg, { undoable = true, go = null } = {}) {
   if (undoable && committed) { undoStack.push(committed); if (undoStack.length > 30) undoStack.shift(); }
   save(state);
   committed = JSON.stringify(state);
   render();
-  if (msg) toast(msg, undoable && undoStack.length ? undo : null);
+  if (msg) toast(msg, undoable && undoStack.length ? undo : null, go);
   celebrate();
 }
 function undo() {
@@ -90,13 +90,40 @@ function celebrate() {
 
 // ---------- feedback ----------
 let toastTimer;
-function toast(msg, onUndo = null) {
+function toast(msg, onUndo = null, go = null) {
   const t = $('toast');
-  t.innerHTML = `<span>${esc(msg)}</span>${onUndo ? '<button type="button" class="undo">Undo</button>' : ''}`;
-  t.classList.toggle('act', !!onUndo);
-  if (onUndo) t.querySelector('.undo').onclick = () => { t.classList.remove('on'); onUndo(); };
+  t.innerHTML = `<span>${esc(msg)}</span>${go ? `<button type="button" class="undo go">${esc(go.label)}</button>` : ''}${onUndo ? '<button type="button" class="undo">Undo</button>' : ''}`;
+  t.classList.toggle('act', !!(onUndo || go));
+  if (onUndo) t.querySelector('.undo:not(.go)').onclick = () => { t.classList.remove('on'); onUndo(); };
+  if (go) t.querySelector('.go').onclick = () => { t.classList.remove('on'); go.fn(); };
   t.classList.add('on');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), onUndo ? 5000 : 2200);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), onUndo || go ? 6000 : 2200);
+}
+
+// Where a newly filed item lives, in words, and a way to jump there.
+function whereIs(it) {
+  const day = tday();
+  if (it.type === 'review') return { text: 'in Needs review on Capture', tab: 'add' };
+  const d = it.repeat ? (occursOn(it.repeat, it.date, day) ? day : it.date) : it.date;
+  if (!d) return { text: 'in Side quests on Today', tab: 'stat' };
+  if (d === day) return { text: it.type === 'main' ? 'in Main quests today' : 'in Also today', tab: 'stat' };
+  if (d <= addDays(day, 7)) return { text: `in Coming up, ${fmtDay(d)}`, tab: 'stat', day: d };
+  return { text: `on the calendar, ${fmtDay(d)}`, tab: 'cal', day: d };
+}
+function showItem(it) {
+  const w = whereIs(it);
+  if (w.tab === 'cal') { ui.calSel = w.day; }
+  location.hash = w.tab;
+  if (w.tab === 'cal') renderCal();
+  setTimeout(() => {
+    const el = document.querySelector(`.screen.on [data-id="${CSS.escape(it.id)}"]`);
+    if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.remove('found'); void el.offsetWidth; el.classList.add('found'); }
+  }, 120);
+}
+function filedMsg(items) {
+  if (items.length !== 1) return { msg: `${items.length} items filed`, go: { label: 'Show', fn: () => showItem(items[0]) } };
+  const it = items[0], w = whereIs(it);
+  return { msg: `${it.title}: ${w.text}`, go: { label: 'Show', fn: () => showItem(it) } };
 }
 function blip(up = true) {
   if (state.settings.haptics) buzz(up ? 18 : [10, 40, 10]);
@@ -174,6 +201,10 @@ function renderStat() {
   }
 
   const others = todays.filter(i => i.type === 'event' || i.type === 'reminder').sort(byTime);
+  const soon = state.items.filter(i => !i.repeat && !i.done && i.type !== 'review' && i.date > day && i.date <= addDays(day, 7))
+    .sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));
+  $('soon-list').innerHTML = soon.length ? soon.slice(0, 8).map(i => itemRow(i, { showDate: true })).join('') + (soon.length > 8 ? `<a class="meta" href="#cal">+${soon.length - 8} more on the calendar</a>` : '')
+    : empty('Nothing scheduled in the next 7 days.');
   $('other-wrap').classList.toggle('hide', !others.length);
   $('other-list').innerHTML = others.map(i => itemRow(i)).join('');
 
@@ -272,13 +303,15 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('qa-pop'
 function quickAdd() {
   const items = qaItems();
   if (!items.length) return;
-  for (const d of items) state.items.push({ id: uid(), title: d.title, type: d.type === 'review' ? 'side' : d.type, region: d.region, date: d.date, time: d.time, notes: '', done: false, created: Date.now(), ...(d.place ? { place: d.place } : {}), ...(d.repeat ? { repeat: d.repeat, hits: {} } : {}) });
+  const added = [];
+  for (const d of items) added.push({ id: uid(), title: d.title, type: d.type === 'review' ? 'side' : d.type, region: d.region, date: d.date, time: d.time, notes: '', done: false, created: Date.now(), ...(d.place ? { place: d.place } : {}), ...(d.repeat ? { repeat: d.repeat, hits: {} } : {}) });
+  state.items.push(...added);
   $('qa').value = ''; qaFix = []; closePop(); quickPreview();
   pickBonus(state, tday());
   blip();
   const r = $('qa').getBoundingClientRect();
   burst(r.left + r.width / 2, r.top, items.length > 1 ? `${items.length} filed` : 'Filed');
-  commit(items.length === 1 ? `Filed: ${items[0].title}` : `${items.length} items filed`);
+  const f = filedMsg(added); commit(f.msg, { go: f.go });
 }
 
 // ---------- ADD ----------
@@ -794,18 +827,21 @@ document.addEventListener('keydown', e => {
   if (e.key === 'n' || e.key === 'N') { e.preventDefault(); location.hash = 'add'; setTimeout(() => $('cap-text').focus(), 50); }
 });
 $('confirm-all').onclick = () => {
-  const n = drafts.length;
-  for (const d of drafts) state.items.push({ id: uid(), title: d.title, type: d.type, region: d.region, date: d.date, time: d.time, notes: d.notes || '', done: false, created: Date.now(), ...(d.place ? { place: d.place } : {}), ...(d.repeat ? { repeat: d.repeat, hits: {} } : {}) });
+  const added = [];
+  for (const d of drafts) added.push({ id: uid(), title: d.title, type: d.type, region: d.region, date: d.date, time: d.time, notes: d.notes || '', done: false, created: Date.now(), ...(d.place ? { place: d.place } : {}), ...(d.repeat ? { repeat: d.repeat, hits: {} } : {}) });
+  state.items.push(...added);
   drafts = []; draftsTouched = false; $('cap-text').value = '';
   pickBonus(state, tday());
-  blip(); commit(`${n} item${n === 1 ? '' : 's'} filed`);
+  const f = filedMsg(added);
+  blip(); commit(f.msg, { go: f.go });
 };
 $('discard').onclick = () => { drafts = []; renderAdd(); };
 $('cap-manual').onclick = () => editSheet({ title: '', type: 'main', region: 'work', date: tday(), time: '17:00' }, { isNew: true }, patch => {
   if (!patch.repeat) delete patch.repeat;
-  state.items.push({ id: uid(), ...patch, done: false, created: Date.now(), ...(patch.repeat ? { hits: {} } : {}) });
+  const it = { id: uid(), ...patch, done: false, created: Date.now(), ...(patch.repeat ? { hits: {} } : {}) };
+  state.items.push(it);
   if (patch.type === 'side') pickBonus(state, tday());
-  commit('Filed');
+  const f = filedMsg([it]); commit(f.msg, { go: f.go });
 });
 
 $('v-week').onclick = () => { ui.calView = 'week'; renderCal(); };

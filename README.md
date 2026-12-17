@@ -121,6 +121,10 @@ tests/rules.test.js    tests
 3. Native iPhone app with Apple Calendar and Reminders sync.
 4. Apple Watch: today's main quests, voice capture, happiness number.
 
+## v0.8.1: where did it go?
+- Filing anything shows where it landed ("Call mom: in Coming up, Tue 22 Dec") with a Show button that jumps there and highlights it.
+- Today has a "Coming up · next 7 days" list, so reminders and quests for later this week stay in sight.
+
 ## v0.8: editable quick add, icons, places, region colors
 - Quick add chips (type, day/repeat, time, region, place) are buttons: tap one to change it in a small picker before adding. Changes stick while you keep typing.
 - Every task gets an original line icon (`js/icons.js`), picked from its title; override it in the edit sheet.

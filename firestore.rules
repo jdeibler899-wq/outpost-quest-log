@@ -13,5 +13,15 @@ service cloud.firestore {
       allow create, update: if key.size() >= 32
         && request.resource.data.keys().hasOnly(['v', 'runAt', 'slot', 'headline', 'items', 'bulk', 'archived', 'cleared', 'note']);
     }
+    // Claude access (js/claude.js). Same idea: a long random key made by the
+    // app, single docs only. The app writes a read-only copy of the quest log
+    // (`view`); Claude appends requests (`ops`) that the app checks and applies.
+    // The real data under users/ stays locked to sign-in.
+    match /bridge/{key} {
+      allow get, delete: if key.size() >= 40;
+      allow create, update: if key.size() >= 40
+        && request.resource.data.keys().hasOnly(['v', 'at', 'view', 'ops', 'applied'])
+        && (!('ops' in request.resource.data) || (request.resource.data.ops is list && request.resource.data.ops.size() <= 200));
+    }
   }
 }

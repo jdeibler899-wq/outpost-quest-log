@@ -5,5 +5,13 @@ service cloud.firestore {
     match /users/{uid}/{document=**} {
       allow read, write: if request.auth != null && request.auth.uid == uid;
     }
+    // Email summaries from the twice-daily task. The doc id is a long random
+    // key that only the task and the app know, so it works without sign-in.
+    // Single docs only: nobody can list the collection.
+    match /drops/{key} {
+      allow get: if key.size() >= 32;
+      allow create, update: if key.size() >= 32
+        && request.resource.data.keys().hasOnly(['v', 'runAt', 'slot', 'headline', 'items', 'bulk', 'archived', 'cleared', 'note']);
+    }
   }
 }

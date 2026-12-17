@@ -2,7 +2,8 @@ import { dayKey, addDays, fromKey, weekStart, fmtDay, fmtTime, fmtHour, dowName,
 import { sortInput, parseChunk } from './parser.js';
 import { RULES, TYPES, newState, levelInfo, missCost, complete, habitCheck, fortify, rollover, weekReport, weekSummaryText, today, isOverdue, pickBonus, DEFAULT_REGIONS, itemsOn } from './game.js';
 import { describe as repeatText, track, grid, cleanRule, occursOn } from './repeat.js';
-import { loadLocal, save, adopt, connectRemote, remoteName, syncUser, signIn, signOutSync, firebaseConfig, setFirebaseConfig, syncError } from './store.js';
+import { loadLocal, save, adopt, connectRemote, remoteName, syncUser, signIn, signOutSync, firebaseConfig, setFirebaseConfig, syncError, firebaseHandle } from './store.js';
+import { mountInbox, inboxKeyFromHash } from './inbox.js';
 import { toICS, fromICS } from './ics.js';
 import { boot, sfx, setSound, buzz, countTo, segments, burst, banner, enter, glitch, ticker, radar, rankFor } from './fx.js';
 
@@ -124,6 +125,7 @@ const empty = t => `<div class="empty">${esc(t)}</div>`;
 
 // ---------- STAT ----------
 function renderStat() {
+  inbox.refresh();
   const day = tday(), s = state.stats, set = state.settings;
   $('stat-date').textContent = `${fmtDay(day)} · day ends ${fmtHour(set.dayEnd)}`;
   const lv = levelInfo(s.xp);
@@ -876,6 +878,16 @@ save(state);
     'WELCOME BACK.',
   ], () => { bootEvents.forEach((m, i) => setTimeout(() => toast(m), 300 + i * 2400)); celebrate(); });
 }
+// Email summary card (js/inbox.js). Its key arrives once through an #inbox=KEY link.
+const inbox = mountInbox($('inbox-card'), { getKey: () => state.settings.inboxKey, getFirebase: firebaseHandle, toast });
+function takeInboxKey() {
+  const k = inboxKeyFromHash();
+  if (!k) return;
+  state.settings.inboxKey = k; save(state); inbox.refresh();
+  toast('Email summary connected');
+}
+takeInboxKey();
+addEventListener('hashchange', takeInboxKey);
 route();
 committed = JSON.stringify(state);
 setInterval(() => {

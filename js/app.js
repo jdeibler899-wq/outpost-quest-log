@@ -1,7 +1,7 @@
 import { dayKey, addDays, fromKey, weekStart, fmtDay, fmtTime, fmtHour, dowName, MONTHS_LONG, gameDay } from './dates.js';
 import { sortInput } from './parser.js';
 import { RULES, TYPES, newState, levelInfo, missCost, complete, habitCheck, fortify, rollover, weekReport, weekSummaryText, today, isOverdue, pickBonus, DEFAULT_REGIONS } from './game.js';
-import { loadLocal, save, adopt, connectRemote, remoteName, syncUser, signIn, signOutSync, firebaseConfig, setFirebaseConfig } from './store.js';
+import { loadLocal, save, adopt, connectRemote, remoteName, syncUser, signIn, signOutSync, firebaseConfig, setFirebaseConfig, syncError } from './store.js';
 import { toICS, fromICS } from './ics.js';
 import { boot, sfx, setSound, buzz, countTo, segments, burst, banner, enter, glitch, ticker, radar, rankFor } from './fx.js';
 
@@ -647,6 +647,25 @@ function startSync() {
 startSync();
 
 // ---------- sync settings ----------
+const SIGNIN_HELP = {
+  'auth/unauthorized-domain': 'This site isn’t on the allowed list yet. In Firebase: Authentication → Settings → Authorized domains → add jdeibler899-wq.github.io.',
+  'auth/operation-not-allowed': 'Google sign-in is turned off. In Firebase: Authentication → Sign-in method → Google → Enable → Save.',
+  'auth/configuration-not-found': 'Authentication isn’t set up yet. In Firebase: Build → Authentication → Get started, then enable Google.',
+  'auth/popup-blocked': 'The browser blocked the sign-in window. Allow pop-ups for this site and try again.',
+  'auth/popup-closed-by-user': 'The sign-in window was closed before it finished. Try again.',
+  'auth/cancelled-popup-request': 'Another sign-in window was already open. Try again.',
+  'auth/network-request-failed': 'Couldn’t reach Google. Check the connection, or turn off a blocker for this site, and try again.',
+  'auth/internal-error': 'Google returned an internal error. Reload and try again.',
+  'not-found': 'Signed in, but there’s no database yet. In Firebase: Build → Firestore Database → Create database, then publish the rules.',
+  'failed-precondition': 'Signed in, but the database isn’t ready. In Firebase: Build → Firestore Database → Create database, then publish the rules.',
+  'permission-denied': 'Signed in, but the database refused access. In Firebase: Firestore Database → Rules → paste firestore.rules → Publish.',
+};
+function signInHelp(e) {
+  const code = e?.code || '';
+  openSheet(`<h2>SIGN-IN PROBLEM</h2><div class="note">${esc(SIGNIN_HELP[code] || 'Sign-in didn’t finish.')}</div>
+    <div class="meta">Error code: ${esc(code || e?.message || 'unknown')}</div>
+    <div class="btns"><button class="btn pri wide" value="cancel">OK</button></div>`);
+}
 let syncInfo = null;
 async function renderSync() {
   const box = $('sync-box');
@@ -673,8 +692,8 @@ async function renderSync() {
     : `<div class="meta" style="margin:0 0 8px">Sign in to sync this device with your other devices and the iPhone app.</div>
        <div class="btns"><button class="btn pri" type="button" id="fb-google">SIGN IN WITH GOOGLE</button></div>`;
   if ($('fb-google')) $('fb-google').onclick = async () => {
-    try { await signIn('google'); syncInfo = null; await startSync(); toast('Signed in. Sync is on'); renderSetup(); }
-    catch (e) { toast('Sign-in didn’t finish'); console.warn(e); }
+    try { await signIn('google'); syncInfo = null; const ok = await startSync(); renderSetup(); if (ok) toast('Signed in. Sync is on'); else signInHelp(syncError()); }
+    catch (e) { console.warn(e); signInHelp(e); }
   };
   if ($('fb-out')) $('fb-out').onclick = async () => { await signOutSync(); syncInfo = null; toast('Signed out. Saving on this device only'); renderSetup(); };
 }

@@ -30,6 +30,8 @@ function saveLocal(state) {
 let remote = null;       // {name, pull(), push(state), subscribe(cb)}
 let timer = null;
 let onRemote = null;
+let lastError = null;
+export const syncError = () => lastError;
 
 export function save(state) {
   stamp(snapshot, state);
@@ -62,6 +64,7 @@ export async function connectRemote(getState, onMerged) {
     onMerged(merged);
   };
   try {
+    lastError = null;
     remote = (await firebaseBackend()) || (await artifactBackend());
     if (!remote) return false;
     const theirs = await remote.pull();
@@ -69,7 +72,7 @@ export async function connectRemote(getState, onMerged) {
     remote.subscribe?.(theirs => { if (theirs.savedAt !== snapshot?.savedAt) onRemote(theirs); });
     clearTimeout(timer); timer = setTimeout(flush, 200);
     return true;
-  } catch (e) { console.warn('sync unavailable', e); remote = null; return false; }
+  } catch (e) { console.warn('sync unavailable', e); lastError = e; remote = null; return false; }
 }
 
 export const remoteName = () => remote?.name || null;

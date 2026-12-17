@@ -1,0 +1,586 @@
+import { dayKey, addDays, fromKey, weekStart, fmtDay, fmtTime, fmtHour, dowName, MONTHS_LONG, gameDay } from './dates.js';
+import { sortInput } from './parser.js';
+import { RULES, TYPES, newState, levelInfo, missCost, complete, habitCheck, fortify, rollover, weekReport, weekSummaryText, today, isOverdue, pickBonus, DEFAULT_REGIONS } from './game.js';
+import { loadLocal, save, connectRemote, remoteActive } from './store.js';
+import { toICS, fromICS } from './ics.js';
+
+{
+// ---------- state ----------
+let state = migrate(loadLocal()) || newState();
+let drafts = [];
+const ui = { tab: 'stat', calView: 'week', calSel: null };
+
+function migrate(s) {
+  if (!s || s.v !== 1) return null;
+  const base = newState();
+  s.settings = { ...base.settings, ...s.settings };
+  if (!Array.isArray(s.settings.regions) || !s.settings.regions.length) s.settings.regions = DEFAULT_REGIONS.map(r => ({ ...r }));
+  s.stats = { ...base.stats, ...s.stats };
+  s.items ||= []; s.habits ||= []; s.history ||= {}; s.log ||= [];
+  return s;
+}
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const regionName = id => state.settings.regions.find(r => r.id === id)?.name.toUpperCase() || 'UNSORTED';
+const now = () => new Date();
+const tday = () => today(state, now());
+const byTime = (a, b) => (a.time || '00:00').localeCompare(b.time || '00:00');
+const CHECK = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 7.5l3.2 3L12 3.5"/></svg>';
+
+function commit(msg) {
+  save(state);
+  render();
+  if (msg) toast(msg);
+}
+
+// ---------- feedback ----------
+let toastTimer;
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg; t.classList.add('on');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 2200);
+}
+let actx;
+function blip(up = true) {
+  if (state.settings.haptics) try { navigator.vibrate?.(up ? 18 : [10, 40, 10]); } catch {}
+  if (!state.settings.sound) return;
+  try {
+    actx ||= new (window.AudioContext || window.webkitAudioContext)();
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = 'square'; o.frequency.value = up ? 880 : 220;
+    if (up) o.frequency.setValueAtTime(1320, actx.currentTime + 0.06);
+    g.gain.setValueAtTime(0.06, actx.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + 0.16);
+    o.connect(g).connect(actx.destination); o.start(); o.stop(actx.currentTime + 0.17);
+  } catch {}
+}
+const rewardText = r => [r.xp && `+${r.xp} XP`, r.scrip && `+${r.scrip} SCRIP`, r.happy && `+${r.happy} HAPPINESS`].filter(Boolean).join(' · ') || 'DONE';
+
+// ---------- settings → page ----------
+function applySettings() {
+  const s = state.settings, root = document.documentElement;
+  root.dataset.skin = s.theme; root.dataset.glow = s.glow; root.dataset.scan = s.scanlines ? 'on' : 'off';
+  const meta = document.querySelector('meta[name=theme-color]');
+  if (meta) meta.content = getComputedStyle(root).getPropertyValue('--bg').trim() || '#040806';
+}
+
+// ---------- item rows ----------
+function itemRow(it, { showDate = false, cls = '' } = {}) {
+  const day = tday();
+  const late = isOverdue(it, day);
+  const when = it.done ? 'DONE' : late ? 'OVERDUE' : showDate && it.date ? `${dowName(it.date)} ${fmtTime(it.time)}` : it.time ? fmtTime(it.time) : it.date ? '' : 'NO DEADLINE';
+  const meta = [regionName(it.region), TYPES[it.type]].join(' · ');
+  return `<div class="item ${it.done ? 'done' : ''} ${late ? 'late' : ''} ${cls}" data-id="${esc(it.id)}">
+    <button class="chk" type="button" data-act="done" aria-label="${it.done ? 'Mark not done' : 'Mark done'}: ${esc(it.title)}">${CHECK}</button>
+    <button class="grow" type="button" data-act="edit"><div class="ttl">${esc(it.title)}</div><div class="meta">${esc(meta)}</div></button>
+    <div class="when">${esc(when)}</div></div>`;
+}
+const empty = t => `<div class="empty">${esc(t)}</div>`;
+
+// ---------- STAT ----------
+function renderStat() {
+  const day = tday(), s = state.stats, set = state.settings;
+  $('stat-date').textContent = `${fmtDay(day)} · DAY ENDS ${fmtHour(set.dayEnd)}`;
+  const lv = levelInfo(s.xp);
+  $('stat-level').textContent = `LVL ${lv.level} · ${lv.into}/${lv.need} XP`;
+  $('stat-xpbar').style.width = lv.pct + '%';
+  $('stat-scrip').textContent = `${s.scrip} SCRIP`;
+  $('hap').textContent = s.happiness;
+  $('hap-bar').style.width = s.happiness + '%';
+  $('hap-note').textContent = `A miss now costs -${missCost(s.missStreak)}`;
+  $('thr').textContent = s.threat;
+  $('thr-bar').style.width = Math.min(100, s.threat) + '%';
+  const f = $('fortify');
+  f.classList.toggle('hide', s.threat <= 0);
+  f.disabled = s.scrip < RULES.fortifyCost;
+  f.textContent = `FORTIFY · ${RULES.fortifyCost} SCRIP → THREAT -${RULES.fortifyAmount}`;
+
+  const bonusId = state.bonus?.day === day ? state.bonus.itemId : null;
+  const mains = state.items.filter(i => i.type === 'main' && ((!i.done && i.date && i.date <= day) || i.doneDay === day && i.date && i.date <= day)).sort(byTime);
+  const done = mains.filter(i => i.done).length;
+  $('main-head').textContent = `Main quests · ${done} of ${mains.length} done`;
+  const next = state.items.filter(i => i.type === 'main' && !i.done && i.date > day).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))[0];
+  $('main-list').innerHTML = (mains.length ? mains.map(i => itemRow(i)).join('') : empty('No main quests due today.')) +
+    (next ? `<div class="meta">NEXT UP: ${esc(next.title)} · ${esc(fmtDay(next.date))}</div>` : '');
+
+  // bonus quest
+  const b = bonusId && state.items.find(i => i.id === bonusId);
+  const bb = $('bonus-box');
+  if (!b) bb.innerHTML = '';
+  else if (!state.bonus.accepted) {
+    bb.innerHTML = `<div class="box dash row"><div><div class="lbl">Bonus quest · leaves at ${esc(fmtHour(set.dayEnd))}</div><div class="ttl" style="margin-top:3px">${esc(b.title)}</div><div class="meta">+${RULES.reward.bonus.xp} XP · +${RULES.reward.bonus.scrip} SCRIP</div></div><button class="btn out" type="button" data-act="accept">ACCEPT</button></div>`;
+  } else {
+    bb.innerHTML = `<div class="lbl" style="margin-bottom:8px">Bonus quest</div>` + itemRow(b);
+  }
+
+  const others = state.items.filter(i => (i.type === 'event' || i.type === 'reminder') && i.date === day).sort(byTime);
+  $('other-wrap').classList.toggle('hide', !others.length);
+  $('other-list').innerHTML = others.map(i => itemRow(i)).join('');
+
+  const sides = state.items.filter(i => i.type === 'side' && !i.done && i.id !== (state.bonus?.accepted ? bonusId : null));
+  $('side-count').textContent = sides.length ? `${sides.length} OPEN` : '';
+  $('side-list').innerHTML = sides.length ? sides.slice(0, 5).map(i => itemRow(i, { showDate: true })).join('') + (sides.length > 5 ? `<div class="meta">+${sides.length - 5} more</div>` : '') : empty('No side quests. Things without a deadline land here.');
+
+  $('perk-list').innerHTML = state.habits.length ? state.habits.map(h => {
+    const n = Math.min(h.days.length, RULES.perkDays), on = h.days.includes(day);
+    return `<div class="perk ${on ? 'today' : ''} ${h.earned ? 'earned' : ''}" data-hid="${esc(h.id)}">
+      <button type="button" data-act="habit" style="all:unset;cursor:pointer;display:block;width:100%">
+        <div class="ttl" style="font-size:17px">${esc(h.perk)}${h.earned ? ' ★' : ''}</div>
+        <div class="meta">${esc(h.name)} · ${n}/${RULES.perkDays}</div>
+        <div class="bar thin"><i style="width:${Math.round(100 * n / RULES.perkDays)}%"></i></div>
+        <div class="meta" style="margin-top:6px">${on ? '✓ DONE TODAY' : 'TAP WHEN DONE TODAY'}</div>
+      </button>
+      <button type="button" class="btn" data-act="habit-edit" style="min-height:28px;padding:2px 8px;margin-top:6px;font-size:11px">EDIT</button></div>`;
+  }).join('') : `<div class="empty" style="grid-column:1/-1">Make a habit into a perk: do it on ${RULES.perkDays} days to earn it.</div>`;
+}
+
+// ---------- ADD ----------
+function renderAdd() {
+  const w = $('drafts-wrap');
+  w.classList.toggle('hide', !drafts.length);
+  $('drafts-empty').classList.toggle('hide', !!drafts.length);
+  $('drafts-head').textContent = `Sorted into ${drafts.length} item${drafts.length === 1 ? '' : 's'}`;
+  $('drafts').innerHTML = drafts.map((d, i) => `<div class="box ${d.flags.length || d.type === 'review' ? 'hot' : ''}" data-draft="${i}">
+      <div class="row"><button type="button" class="grow" data-act="draft-edit"><div class="ttl">${esc(d.title)}</div></button><span class="chip ${d.type === 'main' ? 'main' : ''}">${esc(TYPES[d.type])}</span></div>
+      <div class="row meta"><span>${d.date ? esc(fmtDay(d.date)) + (d.time ? ' · ' + (d.type === 'main' ? 'DUE ' : '') + esc(fmtTime(d.time)) : ' · ALL DAY') : 'NO DEADLINE'}</span><span>${esc(regionName(d.region))}</span></div>
+      ${d.flags.map(f => `<div class="flag">${esc(f)}</div>`).join('')}
+      <div class="btns" style="margin-top:8px"><button type="button" class="btn" data-act="draft-edit" style="min-height:32px;padding:4px 10px">EDIT</button><button type="button" class="btn" data-act="draft-drop" style="min-height:32px;padding:4px 10px">REMOVE</button></div>
+    </div>`).join('');
+  const rev = state.items.filter(i => i.type === 'review');
+  $('review-count').textContent = rev.length ? `${rev.length}` : '';
+  $('review-list').innerHTML = rev.length ? rev.map(i => itemRow(i)).join('') : empty('Nothing to review. Anything the sorter can’t place shows up here.');
+}
+
+// ---------- CAL ----------
+function renderCal() {
+  const day = tday();
+  ui.calSel ||= day;
+  const sel = ui.calSel, d = fromKey(sel);
+  $('cal-title').textContent = `${MONTHS_LONG[d.getMonth()]} ${d.getFullYear()}`;
+  $('v-week').classList.toggle('on', ui.calView === 'week');
+  $('v-month').classList.toggle('on', ui.calView === 'month');
+  const count = k => state.items.filter(i => i.date === k && i.type !== 'review').length;
+  let days;
+  if (ui.calView === 'week') {
+    const ws = weekStart(sel);
+    days = Array.from({ length: 7 }, (_, i) => addDays(ws, i));
+  } else {
+    const first = dayKey(new Date(d.getFullYear(), d.getMonth(), 1));
+    const ws = weekStart(first);
+    const last = dayKey(new Date(d.getFullYear(), d.getMonth() + 1, 0));
+    days = []; for (let k = ws; k <= last || days.length % 7; k = addDays(k, 1)) days.push(k);
+  }
+  $('cal-grid').classList.toggle('wk', ui.calView === 'week');
+  const evs = k => {
+    const its = state.items.filter(i => i.date === k && i.type !== 'review').sort(byTime);
+    const max = ui.calView === 'week' ? 12 : 3;
+    return `<span class="evs">${its.slice(0, max).map(i => `<span class="${i.type === 'main' || i.type === 'side' ? 'q' : ''} ${i.done ? 'x' : ''}">${i.time ? esc(fmtTime(i.time).replace(':00', '').replace(' ', '').toLowerCase()) + ' ' : ''}${esc(i.title)}</span>`).join('')}${its.length > max ? `<em>+${its.length - max} more</em>` : ''}</span>`;
+  };
+  const heads = ui.calView === 'month' ? ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => `<div class="lbl" style="text-align:center">${x}</div>`).join('') : '';
+  $('cal-grid').innerHTML = heads + days.map(k => {
+    const n = count(k), dd = fromKey(k);
+    const out = ui.calView === 'month' && dd.getMonth() !== d.getMonth();
+    return `<button type="button" class="day ${k === sel ? 'sel' : ''} ${k === day ? 'today' : ''} ${out ? 'out' : ''}" data-act="pick" data-day="${k}" aria-label="${esc(fmtDay(k))}, ${n} items">
+      ${ui.calView === 'week' ? `<small>${dowName(k)}</small>` : ''}<b>${dd.getDate()}</b><div class="dots">${'<i></i>'.repeat(Math.min(n, 3))}</div>${evs(k)}</button>`;
+  }).join('');
+  const wk = weekStart(sel);
+  const weekCount = state.items.filter(i => i.date >= wk && i.date <= addDays(wk, 6) && i.type !== 'review').length;
+  $('cal-sub').textContent = `${weekCount} ITEMS THIS WEEK · ${remoteActive() ? 'SAVED TO YOUR ACCOUNT' : 'SAVED ON THIS DEVICE'}`;
+  const its = state.items.filter(i => i.date === sel && i.type !== 'review').sort(byTime);
+  $('ag-head').textContent = `${fmtDay(sel)}`;
+  $('ag-count').textContent = `${its.length} ITEM${its.length === 1 ? '' : 'S'}`;
+  let html = its.map(i => `<div class="agenda"><div class="t">${i.time ? esc(fmtTime(i.time).replace(' ', '\u00a0')) : 'ALL DAY'}</div>${itemRow(i, { cls: (i.type === 'main' || i.type === 'side') ? 'q' : '' })}</div>`).join('');
+  if (!its.length) html = empty('Nothing on this day.');
+  if (sel === day) html += `<div class="agenda" style="align-items:center"><div class="t" style="padding:0">${esc(fmtHour(state.settings.dayEnd))}</div><div class="endline">DAY ENDS · UNFINISHED MAIN QUESTS COST HAPPINESS</div></div>`;
+  $('agenda').innerHTML = html;
+}
+
+// ---------- DATA ----------
+function renderData() {
+  const r = weekReport(state, now());
+  $('rep-sub').textContent = `WEEK OF ${fmtDay(r.start)} · ${r.day === r.days[6] ? 'FILED TODAY' : 'IN PROGRESS'}`;
+  const known = r.happy.filter(v => v != null);
+  const first = r.before ?? known[0];
+  $('rep-range').textContent = known.length ? `${first} → ${state.stats.happiness}` : '';
+  $('rep-bars').innerHTML = r.happy.map((v, i) => `<div><i class="${v == null ? 'none' : r.days[i] === r.day ? 'now' : ''}" style="height:${v == null ? 6 : Math.max(4, Math.round(v * 0.78))}px" title="${v ?? ''}"></i>${'MTWTFSS'[i]}</div>`).join('');
+  $('rep-main').textContent = `${r.mainsDone}/${r.mains}`;
+  $('rep-xp').textContent = `+${r.xp}`;
+  $('rep-thr').textContent = state.stats.threat;
+  $('rep-regions').innerHTML = r.regions.map(g => {
+    const note = g.pct == null ? '—' : g.pct >= 75 ? 'STRONG' : g.pct >= 50 ? 'STEADY' : 'LOW';
+    return `<div class="reg"><span>${esc(g.name.toUpperCase())}</span><div class="bar"><i style="width:${g.pct ?? 0}%"></i></div><em>${note}</em></div>`;
+  }).join('');
+  $('rep-note').textContent = weekNote(r);
+}
+
+function weekNote(r) {
+  const out = [];
+  const known = r.happy.filter(v => v != null);
+  const start = r.before ?? known[0];
+  if (start != null && start !== state.stats.happiness) out.push(`Happiness is ${state.stats.happiness > start ? 'up' : 'down'} ${Math.abs(state.stats.happiness - start)} this week.`);
+  if (r.misses.length) out.push(`You missed ${r.misses.length} main quest${r.misses.length > 1 ? 's' : ''}: ${r.misses.slice(0, 3).map(m => m.text.replace(/^Missed: /, '')).join(', ')}.`);
+  else if (r.mains) out.push('No missed main quests so far this week.');
+  const weak = r.regions.filter(g => g.total >= 2 && g.pct < 50).sort((a, b) => a.pct - b.pct)[0];
+  if (weak) out.push(`${weak.name} is lagging: ${weak.done} of ${weak.total} done.`);
+  if (state.stats.threat >= 60) out.push(`Threat is at ${state.stats.threat}. Clear main quests or fortify before it hits 100.`);
+  const close = state.habits.filter(h => !h.earned).sort((a, b) => b.days.length - a.days.length)[0];
+  if (close) out.push(`${close.perk} is at ${close.days.length}/${RULES.perkDays}.`);
+  return out.join(' ') || 'Not much logged yet this week. Capture a few things and check them off to fill this in.';
+}
+
+// ---------- SETUP ----------
+const THEMES = [
+  ['green', 'Classic green', '#35ff85', 'The default terminal glow'],
+  ['amber', 'Amber', '#ffb43a', 'Warm and easy at night'],
+  ['ice', 'Ice blue', '#4cc9ff', 'Cool and calm'],
+  ['paper', 'Paper white', '#eef3ee', 'Highest contrast'],
+  ['magenta', 'Magenta', '#ff5fd2', 'Loud, fun, readable'],
+];
+function renderSetup() {
+  const s = state.settings;
+  $('themes').innerHTML = THEMES.map(([id, name, c, note]) => `<button type="button" class="theme ${s.theme === id ? 'on' : ''}" style="--tc:${c}" data-act="theme" data-theme-id="${id}" aria-pressed="${s.theme === id}">
+    <span class="sw"><i style="width:70%"></i><i style="background:none;border:1px solid ${c}"></i><i style="width:45%;opacity:.6"></i></span>
+    <span style="flex:1"><span class="ttl" style="display:block">${name}</span><span class="meta">${note}</span></span>
+    <span class="lbl" style="color:${c}">${s.theme === id ? 'ACTIVE' : ''}</span></button>`).join('');
+  const pill = (id, on, txt) => { const b = $(id); b.textContent = txt ?? (on ? 'ON' : 'OFF'); b.classList.toggle('on', !!on); b.setAttribute('aria-pressed', !!on); };
+  pill('t-scan', s.scanlines); pill('t-glow', s.glow !== 'off', s.glow.toUpperCase()); pill('t-hap', s.haptics); pill('t-snd', s.sound);
+  const end = $('t-end');
+  if (!end.options.length) end.innerHTML = [0, 1, 2, 3, 4, 5, 6].map(h => `<option value="${h}">${fmtHour(h)}</option>`).join('');
+  end.value = String(s.dayEnd);
+  const reg = $('regions');
+  if (!reg.contains(document.activeElement)) reg.innerHTML = s.regions.map(r => `<label class="f"><span class="meta" style="margin:0">${esc(r.label)}</span><input type="text" id="reg-${esc(r.id)}" data-reg="${esc(r.id)}" value="${esc(r.name)}" maxlength="24"></label>`).join('');
+  $('save-note').textContent = remoteActive() ? 'Saved to your Claude account, private to you, and on this device.' : 'Saved in this browser on this device. Back up to move it elsewhere.';
+  const R = RULES.reward;
+  $('rules-text').innerHTML = `Main quest: +${R.main.xp} XP, +${R.main.scrip} scrip, +${R.main.happy} happiness, threat -${-R.main.threat}. Side quest: +${R.side.xp} XP, +${R.side.scrip} scrip, +${R.side.happy}. Bonus quest: +${R.bonus.xp} XP, +${R.bonus.scrip} scrip. Events and reminders: +${R.event.xp} XP.<br><br>
+  When the day ends, each unfinished main quest due that day costs happiness (${RULES.missBase} for the first, ${RULES.missStep} more for each day in a row with a miss, up to ${RULES.missMax}) and adds ${RULES.threatPerMiss} threat. Finishing it late pays half. A day with no misses and at least one main quest done gives +${RULES.goodDayBonus}.<br><br>
+  At ${RULES.raidAt} threat a raid hits: -${RULES.raidHappiness} happiness, a quarter of your scrip, then threat resets. Fortify spends ${RULES.fortifyCost} scrip for -${RULES.fortifyAmount} threat.<br><br>
+  Perks: tap a habit on each day you do it (+${R.habit.xp} XP). ${RULES.perkDays} days earns the perk. Levels need 100 XP × your current level.`;
+}
+
+// ---------- routing ----------
+const TABS = ['stat', 'add', 'cal', 'data', 'setup'];
+function route() {
+  const h = location.hash.slice(1);
+  ui.tab = TABS.includes(h) ? h : 'stat';
+  for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.dataset.tab === ui.tab);
+  for (const a of document.querySelectorAll('nav.tabs a')) {
+    if (a.dataset.go === ui.tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  }
+  render();
+  window.scrollTo(0, 0);
+}
+
+function render() {
+  applySettings();
+  ({ stat: renderStat, add: renderAdd, cal: renderCal, data: renderData, setup: renderSetup })[ui.tab]();
+}
+
+// ---------- sheets (dialogs) ----------
+const sheet = $('sheet'), form = $('sheet-form');
+let sheetDone = null;
+function openSheet(html, onSubmit) {
+  form.innerHTML = html;
+  sheetDone = onSubmit;
+  sheet.showModal();
+  form.querySelector('input,textarea')?.focus();
+}
+form.addEventListener('submit', e => {
+  e.preventDefault();
+  const v = e.submitter?.value;
+  if (v === 'cancel') { sheet.close(); return; }
+  const data = Object.fromEntries(new FormData(form));
+  const keep = sheetDone?.(v, data);
+  if (keep !== true) sheet.close();
+});
+sheet.addEventListener('click', e => { if (e.target === sheet) sheet.close(); });
+
+function editSheet(it, { isNew = false, isDraft = false } = {}, onSave, onDelete) {
+  const regs = state.settings.regions.map(r => `<option value="${esc(r.id)}" ${r.id === it.region ? 'selected' : ''}>${esc(r.name)}</option>`).join('');
+  const types = Object.entries(TYPES).map(([k, v]) => `<option value="${k}" ${k === it.type ? 'selected' : ''}>${v}</option>`).join('');
+  openSheet(`<h2>${isNew ? 'NEW ITEM' : isDraft ? 'EDIT BEFORE SAVING' : 'EDIT'}</h2>
+    <label class="f"><span class="lbl">Title</span><input type="text" name="title" id="e-title" required value="${esc(it.title)}"></label>
+    <div class="grid2">
+      <label class="f"><span class="lbl">Type</span><select name="type" id="e-type">${types}</select></label>
+      <label class="f"><span class="lbl">Region</span><select name="region" id="e-region"><option value="">Unsorted</option>${regs}</select></label>
+      <label class="f"><span class="lbl">Date</span><input type="date" name="date" id="e-date" value="${esc(it.date || '')}"></label>
+      <label class="f"><span class="lbl">Time</span><input type="time" name="time" id="e-time" value="${esc(it.time || '')}"></label>
+    </div>
+    <label class="f"><span class="lbl">Notes</span><textarea name="notes" id="e-notes" style="min-height:70px;border-color:var(--c3)">${esc(it.notes || '')}</textarea></label>
+    <div class="btns"><button class="btn pri wide" value="save">SAVE</button>${onDelete ? '<button class="btn" value="delete" formnovalidate>DELETE</button>' : ''}<button class="btn" value="cancel" formnovalidate>CANCEL</button></div>`,
+  (v, d) => {
+    if (v === 'delete') { onDelete(); return; }
+    onSave({ title: d.title.trim() || it.title, type: d.type, region: d.region || null, date: d.date || null, time: d.time || null, notes: d.notes.trim() });
+  });
+}
+
+function habitSheet(h) {
+  openSheet(`<h2>${h ? 'EDIT PERK' : 'NEW PERK'}</h2>
+    <label class="f"><span class="lbl">Habit</span><input type="text" name="name" id="h-name" required placeholder="Morning run" value="${esc(h?.name || '')}"></label>
+    <label class="f"><span class="lbl">Perk name</span><input type="text" name="perk" id="h-perk" required placeholder="Iron Will" value="${esc(h?.perk || '')}"></label>
+    <div class="meta">Do it on ${RULES.perkDays} days to earn the perk. Days don’t have to be in a row.</div>
+    <div class="btns"><button class="btn pri wide" value="save">SAVE</button>${h ? '<button class="btn" value="delete" formnovalidate>DELETE</button>' : ''}<button class="btn" value="cancel" formnovalidate>CANCEL</button></div>`,
+  (v, d) => {
+    if (v === 'delete') { state.habits = state.habits.filter(x => x !== h); commit('Perk removed'); return; }
+    if (h) Object.assign(h, { name: d.name.trim(), perk: d.perk.trim() });
+    else state.habits.push({ id: uid(), name: d.name.trim(), perk: d.perk.trim(), days: [], earned: null });
+    commit(h ? 'Saved' : 'Perk added');
+  });
+}
+
+function confirmSheet(title, text, okLabel, onOk) {
+  openSheet(`<h2>${esc(title)}</h2><div class="note">${esc(text)}</div>
+    <div class="btns"><button class="btn pri wide" value="ok">${esc(okLabel)}</button><button class="btn" value="cancel">CANCEL</button></div>`, v => { if (v === 'ok') onOk(); });
+}
+
+// Copy text; if the clipboard is refused, show it to copy by hand.
+async function copyText(text, msg) {
+  try { await navigator.clipboard.writeText(text); toast(msg || 'Copied'); return; } catch {}
+  openSheet(`<h2>COPY THIS</h2><textarea id="copy-box" readonly style="min-height:220px;font-size:14px">${esc(text)}</textarea>
+    <div class="btns"><button class="btn pri wide" value="cancel">DONE</button></div>`);
+  const b = $('copy-box'); b.focus(); b.select();
+}
+
+async function saveFile(filename, data, mime) {
+  if (window.claude?.use) {
+    try {
+      const dl = await window.claude.use('downloads');
+      if (dl) { await dl.save({ filename, data }); return; }
+    } catch (e) { if (e?.code === 'declined' || /declin|cancel/i.test(e?.message || '')) return; }
+    return copyText(data, 'Copied. Paste it into a file named ' + filename);
+  }
+  const url = URL.createObjectURL(new Blob([data], { type: mime }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: filename });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+// ---------- actions ----------
+document.addEventListener('click', e => {
+  const btn = e.target.closest('[data-act]');
+  if (!btn) return;
+  const act = btn.dataset.act;
+  const row = btn.closest('[data-id]');
+  const it = row && state.items.find(i => i.id === row.dataset.id);
+  switch (act) {
+    case 'done': {
+      if (!it) return;
+      if (it.type === 'review') { toast('Sort it first: tap the title'); return; }
+      const r = complete(state, it.id, now());
+      blip(!!r);
+      commit(r ? rewardText(r) : 'Marked not done');
+      break;
+    }
+    case 'edit':
+      if (!it) return;
+      editSheet(it, {}, patch => {
+        // moving a missed quest to a new date gives it a fresh deadline
+        if (patch.date !== it.date && (!patch.date || patch.date >= tday())) it.penalized = null;
+        Object.assign(it, patch); pickBonus(state, tday()); commit('Saved');
+      },
+        () => { state.items = state.items.filter(i => i !== it); commit('Deleted'); });
+      break;
+    case 'accept':
+      state.bonus.accepted = true; blip(); commit('Bonus quest accepted');
+      break;
+    case 'habit': {
+      const h = state.habits.find(x => x.id === btn.closest('[data-hid]').dataset.hid);
+      const had = h.days.includes(tday());
+      habitCheck(state, h.id, now()); blip(!had);
+      commit(had ? 'Unchecked' : h.earned === tday() ? `PERK EARNED: ${h.perk.toUpperCase()}` : `+${RULES.reward.habit.xp} XP · ${h.name}`);
+      break;
+    }
+    case 'habit-edit':
+      habitSheet(state.habits.find(x => x.id === btn.closest('[data-hid]').dataset.hid));
+      break;
+    case 'draft-edit': {
+      const i = +btn.closest('[data-draft]').dataset.draft, d = drafts[i];
+      editSheet(d, { isDraft: true }, patch => { Object.assign(d, patch, { flags: [] }); renderAdd(); });
+      break;
+    }
+    case 'draft-drop':
+      drafts.splice(+btn.closest('[data-draft]').dataset.draft, 1); renderAdd();
+      break;
+    case 'pick':
+      ui.calSel = btn.dataset.day; renderCal();
+      break;
+    case 'theme':
+      state.settings.theme = btn.dataset.themeId; commit();
+      break;
+  }
+});
+
+$('fortify').onclick = () => { if (fortify(state, now())) { blip(); commit(`Threat -${RULES.fortifyAmount}`); } };
+$('new-perk').onclick = () => habitSheet(null);
+
+$('sort').onclick = () => {
+  const text = $('cap-text').value.trim();
+  if (!text) { toast('Type something first'); return; }
+  drafts = sortInput(text, now());
+  renderAdd();
+};
+$('cap-text').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $('sort').click(); } });
+// Desktop keyboard: 1–5 switch screens, N jumps to quick capture.
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || sheet.open || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return;
+  const i = '12345'.indexOf(e.key);
+  if (i >= 0) location.hash = TABS[i];
+  if (e.key === 'n' || e.key === 'N') { e.preventDefault(); location.hash = 'add'; setTimeout(() => $('cap-text').focus(), 50); }
+});
+$('confirm-all').onclick = () => {
+  const n = drafts.length;
+  for (const d of drafts) state.items.push({ id: uid(), title: d.title, type: d.type, region: d.region, date: d.date, time: d.time, notes: d.notes || '', done: false, created: Date.now() });
+  drafts = []; $('cap-text').value = '';
+  pickBonus(state, tday());
+  blip(); commit(`${n} item${n === 1 ? '' : 's'} filed`);
+};
+$('discard').onclick = () => { drafts = []; renderAdd(); };
+$('cap-manual').onclick = () => editSheet({ title: '', type: 'main', region: 'work', date: tday(), time: '17:00' }, { isNew: true }, patch => {
+  state.items.push({ id: uid(), ...patch, done: false, created: Date.now() });
+  if (patch.type === 'side') pickBonus(state, tday());
+  commit('Filed');
+});
+
+$('v-week').onclick = () => { ui.calView = 'week'; renderCal(); };
+$('v-month').onclick = () => { ui.calView = 'month'; renderCal(); };
+$('cal-today').onclick = () => { ui.calSel = tday(); renderCal(); };
+const calStep = dir => {
+  if (ui.calView === 'week') ui.calSel = addDays(ui.calSel, 7 * dir);
+  else { const d = fromKey(ui.calSel); ui.calSel = dayKey(new Date(d.getFullYear(), d.getMonth() + dir, 1)); }
+  renderCal();
+};
+$('cal-prev').onclick = () => calStep(-1);
+$('cal-next').onclick = () => calStep(1);
+$('ics-out').onclick = () => saveFile('outpost-quests.ics', toICS(state.items, state.settings.regions), 'text/calendar');
+$('ics-in').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  const evs = fromICS(await f.text());
+  let added = 0;
+  for (const ev of evs) {
+    if (ev.uid && state.items.some(i => i.uid === ev.uid)) continue;
+    const guess = sortInput(ev.title, now())[0];
+    state.items.push({ id: uid(), uid: ev.uid, title: ev.title, type: 'event', region: guess?.region || 'self', date: ev.date, time: ev.time, notes: ev.notes || '', done: false, created: Date.now() });
+    added++;
+  }
+  commit(`Imported ${added} event${added === 1 ? '' : 's'}`);
+};
+
+const planPrompt = () => weekSummaryText(state, now()) + '\n\nPlease help me plan next week: which main quests to put on which days, what to move or drop, and one or two habits to focus on. Keep it short and give me lines I can paste back into quick capture, like "send report by fri 5".';
+$('plan').onclick = () => copyText(planPrompt(), 'Copied. Paste it into a Claude chat');
+$('copy-sum').onclick = () => copyText(weekSummaryText(state, now()), 'Week summary copied');
+
+// settings
+$('t-scan').onclick = () => { state.settings.scanlines = !state.settings.scanlines; commit(); };
+$('t-glow').onclick = () => { const g = ['off', 'low', 'high']; state.settings.glow = g[(g.indexOf(state.settings.glow) + 1) % 3]; commit(); };
+$('t-hap').onclick = () => { state.settings.haptics = !state.settings.haptics; commit(); blip(); };
+$('t-snd').onclick = () => { state.settings.sound = !state.settings.sound; commit(); blip(); };
+$('t-end').onchange = e => {
+  // keep the current game day stable when the rule changes
+  state.settings.dayEnd = +e.target.value;
+  state.lastDay = state.lastDay > tday() ? tday() : state.lastDay;
+  commit('Day end changed');
+};
+$('regions').addEventListener('change', e => {
+  const r = state.settings.regions.find(x => x.id === e.target.dataset.reg);
+  if (r) { r.name = e.target.value.trim() || r.label; commit('Region renamed'); }
+});
+$('exp').onclick = () => saveFile(`outpost-backup-${dayKey(now())}.json`, JSON.stringify(state, null, 1), 'application/json');
+$('imp').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try {
+    const s = migrate(JSON.parse(await f.text()));
+    if (!s) throw 0;
+    confirmSheet('RESTORE BACKUP?', `This replaces everything here with the backup (${s.items.length} items).`, 'RESTORE', () => { state = s; rollover(state, now()); commit('Restored'); });
+  } catch { toast('That file isn’t an Outpost backup'); }
+};
+$('reset').onclick = () => confirmSheet('RESET EVERYTHING?', 'This deletes all items, perks and history here. Back up first if you might want them.', 'RESET', () => {
+  const keep = state.settings; state = newState(); state.settings = keep; commit('Reset');
+});
+$('demo').onclick = () => confirmSheet('LOAD SAMPLE WEEK?', 'Adds sample quests, events, perks and a week of happiness history so you can see every screen working. You can reset afterwards.', 'LOAD', () => { loadDemo(); commit('Sample week loaded'); });
+
+function loadDemo() {
+  const d = tday(), ws = weekStart(d);
+  const add = (title, type, region, date, time, done) => {
+    const it = { id: uid(), title, type, region, date, time, notes: '', done: false, created: Date.now() };
+    state.items.push(it);
+    if (done) { it.done = true; it.doneDay = date || d; it.reward = RULES.reward[type]; }
+    return it;
+  };
+  add('Send Q4 report to Dana', 'main', 'work', d, '17:00');
+  add('Dentist booking call', 'main', 'health', d, '12:00');
+  add('Pay electric bill', 'main', 'home', d, '09:00', true);
+  add('Team standup', 'event', 'work', d, '09:00');
+  add('Review budget with Dana', 'event', 'work', d, '14:30');
+  add('Call Mom', 'reminder', 'people', addDays(d, 3), '09:00');
+  add('Dentist', 'event', 'health', addDays(d, 7), '15:00');
+  add('Grade unit essays', 'main', 'work', addDays(d, 1), '17:00');
+  add('Look at a new standing desk', 'side', 'home', null, null);
+  add('Return the library book', 'side', 'self', null, null);
+  add('Clean out the garage', 'side', 'home', null, null);
+  add('Gift for Sam’s birthday', 'review', null, null, null);
+  for (let i = 0; i < 7; i++) {
+    const k = addDays(ws, i);
+    if (k < d) {
+      const m = add(['Lesson plans', 'Gym session', 'Groceries', 'Expense report', 'Fix the bike', 'Email parents', 'Laundry'][i], 'main', ['work', 'health', 'home', 'work', 'home', 'work', 'home'][i], k, '17:00', i !== 1);
+      if (i === 1) { m.penalized = k; state.log.push({ day: k, kind: 'miss', xp: 0, scrip: 0, happy: -5, threat: 20, text: 'Missed: Gym session' }); }
+      state.history[k] = [71, 68, 66, 70, 73, 76, 78][i];
+      state.log.push({ day: k, kind: 'main', xp: 40, scrip: 25, happy: 2, threat: -5, text: 'sample' });
+    }
+  }
+  state.history[addDays(ws, -1)] = 71;
+  const mk = (name, perk, n) => ({ id: uid(), name, perk, days: Array.from({ length: n }, (_, i) => addDays(d, -i - 1)), earned: null });
+  state.habits.push(mk('Morning run', 'Iron Will', 14), mk('Inbox zero', 'Scrapper', 6));
+  Object.assign(state.stats, { happiness: 78, threat: 20, scrip: 140, xp: 2350 });
+  state.bonus = null; pickBonus(state, d);
+}
+
+// ---------- voice capture ----------
+(async () => {
+  const mic = $('mic'), box = $('cap-text');
+  let dict = null, rec = null, live = false;
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const append = t => { box.value = (box.value.trim() ? box.value.trim() + ', ' : '') + t.trim(); };
+  const setLive = on => { live = on; mic.classList.toggle('live', on); mic.textContent = on ? 'STOP' : 'VOICE'; };
+  if (window.claude?.use) {
+    try { dict = await window.claude.use('dictation'); } catch {}
+    if (dict) {
+      dict.onFinal(({ text }) => append(text));
+      dict.onState(({ state: st }) => setLive(st === 'listening'));
+    }
+  }
+  if (!dict && SR && !window.claude?.use) {
+    rec = new SR(); rec.continuous = true; rec.interimResults = false; rec.lang = navigator.language || 'en-US';
+    rec.onresult = ev => { for (let i = ev.resultIndex; i < ev.results.length; i++) if (ev.results[i].isFinal) append(ev.results[i][0].transcript); };
+    rec.onend = () => setLive(false);
+  }
+  if (!dict && !rec) return;
+  mic.classList.remove('hide');
+  mic.onclick = () => {
+    if (dict) { (live ? dict.stop() : dict.start()).catch(() => toast('Voice is not available here')); return; }
+    if (live) rec.stop(); else { try { rec.start(); setLive(true); } catch { toast('Voice is not available here'); } }
+  };
+})();
+
+// ---------- boot ----------
+addEventListener('hashchange', route);
+rollover(state, now()).forEach(m => setTimeout(() => toast(m), 400));
+save(state);
+route();
+setInterval(() => {
+  const ev = rollover(state, now());
+  if (ev.length || state.lastDay) { save(state); render(); }
+  ev.forEach(m => toast(m));
+}, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { rollover(state, now()); render(); } });
+
+connectRemote(remoteState => {
+  const r = migrate(remoteState);
+  if (r && (r.savedAt || 0) > (state.savedAt || 0)) { state = r; rollover(state, now()); render(); }
+}).then(ok => { if (ok) { save(state); render(); } });
+
+if ('serviceWorker' in navigator && !window.claude?.use && location.protocol === 'https:') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+}

@@ -18,6 +18,8 @@ are the same files the website uses, so the phone and the site can't drift.
   so alerts are scheduled on-device from the quest data each time the app syncs.
 - Sign in with Apple, CarPlay, TestFlight, iCloud/CloudKit: paid account only.
 
+See HANDOFF.md for the ordered plan (iPhone, Mac, Watch).
+
 ## Known work before it's usable
 1. **Google sign-in.** Google blocks OAuth inside an embedded web view, so the
    website's popup/redirect flow will not work here. Plan: native Google

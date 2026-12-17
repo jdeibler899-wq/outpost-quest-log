@@ -3,5 +3,13 @@
   "version": "0.2.0",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test tests/*.test.js", "start": "python3 -m http.server 8080" }
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "start": "python3 -m http.server 8080",
+    "build:firebase": "esbuild tools/firebase-entry.js --bundle --format=esm --minify --legal-comments=eof --outfile=js/vendor/firebase.js"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "firebase": "13.4.0"
+  }
 }

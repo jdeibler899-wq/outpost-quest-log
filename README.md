@@ -1,4 +1,4 @@
-# Outpost quest log: web app v0.2
+# Outpost quest log: web app v0.3
 
 A retro terminal life organizer that runs your to-dos, reminders and calendar
 as a game. This is build step 1 of 3: web app now, then a native iPhone app
@@ -21,6 +21,29 @@ No API, no account and no server. Everything runs on your device.
 - **Phone (under 960px wide):** one column with tabs along the bottom, like the mockups.
 - **Desktop:** a sidebar on the left and multi-column screens. Today shows meters and perks, main quests and side quests side by side. The calendar becomes a full week board or month grid with item titles in each day. Capture shows the input and the sorted results next to each other.
 - **Desktop keys:** 1 to 5 switch screens, N jumps to quick capture, Ctrl+Enter (Cmd+Enter on Mac) sorts.
+
+## Sync across devices (Firebase, free plan)
+
+Data is always saved on the device first, so the app works offline. When you
+sign in, it also syncs to your own Firestore document
+(`users/{your id}/sync/state`). Two devices merge record by record: the newer
+edit of an item wins, deletions stick, and log entries are combined
+(`js/sync.js`, tested in `tests/sync.test.js`). The iPhone and Watch apps will
+read and write the same document with the same rules.
+
+One-time setup (about 5 minutes, free Spark plan, no card needed):
+
+1. Go to https://console.firebase.google.com, **Create a project** (name it `outpost`; Analytics can be off).
+2. **Build → Authentication → Get started → Sign-in method → Google → Enable → Save.**
+3. **Authentication → Settings → Authorized domains → Add domain:** `jdeibler899-wq.github.io`.
+4. **Build → Firestore Database → Create database**, production mode, any US location. Then the **Rules** tab: paste the contents of `firestore.rules` and **Publish**.
+5. **Project settings (gear) → Your apps → Web (`</>`)**, nickname `Outpost web`, no Hosting. Copy the `firebaseConfig` block it shows into `js/firebase-config.js` (or paste it in the app under SET → Sync across devices).
+6. Open the app, SET → **Sign in with Google**. Do the same on each device.
+
+The config is not a secret; the sign-in and rules protect the data.
+
+`js/vendor/firebase.js` is a local bundle of the Firebase SDK (so the app loads
+no outside scripts). Rebuild it with `npm install && npm run build:firebase`.
 
 ## Scoring rules (all in `js/game.js`, `RULES`)
 
@@ -47,7 +70,7 @@ No API, no account and no server. Everything runs on your device.
 ## Run it
 
 ```
-npm test          # 7 tests of the sorter, game rules and calendar file
+npm test          # 9 tests of the sorter, game rules, calendar file and sync merge
 npm start         # serves the app at http://localhost:8080
 ```
 
@@ -73,6 +96,10 @@ js/parser.js           on-device quick-capture sorter
 js/dates.js            local date helpers and the 4 AM day
 js/store.js            saving
 js/ics.js              calendar file export and import
+js/sync.js             merge rules for syncing between devices
+js/firebase-config.js  your Firebase web config
+js/vendor/firebase.js  bundled Firebase SDK
+firestore.rules        database rules: each person sees only their own data
 sw.js, manifest.webmanifest, icon*  installable app pieces
 tests/rules.test.js    tests
 ```

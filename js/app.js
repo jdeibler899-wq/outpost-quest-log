@@ -1,7 +1,7 @@
 import { dayKey, addDays, fromKey, weekStart, fmtDay, fmtTime, fmtHour, dowName, MONTHS_LONG, gameDay } from './dates.js';
 import { sortInput } from './parser.js';
 import { RULES, TYPES, newState, levelInfo, missCost, complete, habitCheck, fortify, rollover, weekReport, weekSummaryText, today, isOverdue, pickBonus, DEFAULT_REGIONS } from './game.js';
-import { loadLocal, save, connectRemote, remoteActive } from './store.js';
+import { loadLocal, save, adopt, connectRemote, remoteName, syncUser, signIn, signOutSync, firebaseConfig, setFirebaseConfig } from './store.js';
 import { toICS, fromICS } from './ics.js';
 
 {
@@ -186,7 +186,7 @@ function renderCal() {
   }).join('');
   const wk = weekStart(sel);
   const weekCount = state.items.filter(i => i.date >= wk && i.date <= addDays(wk, 6) && i.type !== 'review').length;
-  $('cal-sub').textContent = `${weekCount} ITEMS THIS WEEK · ${remoteActive() ? 'SAVED TO YOUR ACCOUNT' : 'SAVED ON THIS DEVICE'}`;
+  $('cal-sub').textContent = `${weekCount} ITEMS THIS WEEK · ${remoteName() ? 'SYNCED' : 'SAVED ON THIS DEVICE'}`;
   const its = state.items.filter(i => i.date === sel && i.type !== 'review').sort(byTime);
   $('ag-head').textContent = `${fmtDay(sel)}`;
   $('ag-count').textContent = `${its.length} ITEM${its.length === 1 ? '' : 'S'}`;
@@ -250,7 +250,8 @@ function renderSetup() {
   end.value = String(s.dayEnd);
   const reg = $('regions');
   if (!reg.contains(document.activeElement)) reg.innerHTML = s.regions.map(r => `<label class="f"><span class="meta" style="margin:0">${esc(r.label)}</span><input type="text" id="reg-${esc(r.id)}" data-reg="${esc(r.id)}" value="${esc(r.name)}" maxlength="24"></label>`).join('');
-  $('save-note').textContent = remoteActive() ? 'Saved to your Claude account, private to you, and on this device.' : 'Saved in this browser on this device. Back up to move it elsewhere.';
+  $('save-note').textContent = remoteName() === 'claude' ? 'Saved to your Claude account, private to you, and on this device.' : remoteName() === 'firebase' ? 'Synced to your account and saved on this device.' : 'Saved in this browser on this device. Back up to move it elsewhere.';
+  renderSync();
   const R = RULES.reward;
   $('rules-text').innerHTML = `Main quest: +${R.main.xp} XP, +${R.main.scrip} scrip, +${R.main.happy} happiness, threat -${-R.main.threat}. Side quest: +${R.side.xp} XP, +${R.side.scrip} scrip, +${R.side.happy}. Bonus quest: +${R.bonus.xp} XP, +${R.bonus.scrip} scrip. Events and reminders: +${R.event.xp} XP.<br><br>
   When the day ends, each unfinished main quest due that day costs happiness (${RULES.missBase} for the first, ${RULES.missStep} more for each day in a row with a miss, up to ${RULES.missMax}) and adds ${RULES.threatPerMiss} threat. Finishing it late pays half. A day with no misses and at least one main quest done gives +${RULES.goodDayBonus}.<br><br>
@@ -575,10 +576,50 @@ setInterval(() => {
 }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { rollover(state, now()); render(); } });
 
-connectRemote(remoteState => {
-  const r = migrate(remoteState);
-  if (r && (r.savedAt || 0) > (state.savedAt || 0)) { state = r; rollover(state, now()); render(); }
-}).then(ok => { if (ok) { save(state); render(); } });
+function startSync() {
+  return connectRemote(() => state, merged => {
+    const r = migrate(merged);
+    if (!r) return;
+    state = r;
+    const ev = rollover(state, now());
+    if (ev.length) save(state); else adopt(state);
+    render();
+  }).then(ok => { if (ok) render(); return ok; });
+}
+startSync();
+
+// ---------- sync settings ----------
+let syncInfo = null;
+async function renderSync() {
+  const box = $('sync-box');
+  if (!box) return;
+  if (window.claude?.use) {
+    box.innerHTML = `<div class="meta" style="margin:0">This preview saves to your Claude account. Cross-device sync with the iPhone app runs in the web app at its own address.</div>`;
+    return;
+  }
+  const cfg = await firebaseConfig();
+  if (!cfg) {
+    box.innerHTML = `<div class="meta" style="margin:0 0 8px">Sync isn’t set up yet. Paste your Firebase web config here once (see the README).</div>
+      <textarea id="fb-cfg" aria-label="Firebase config" style="min-height:90px;font-size:13px;border-color:var(--c3)" placeholder="const firebaseConfig = { apiKey: ..., projectId: ... }"></textarea>
+      <div class="btns" style="margin-top:8px"><button class="btn out" type="button" id="fb-save">SAVE CONFIG</button></div>`;
+    $('fb-save').onclick = () => {
+      try { setFirebaseConfig($('fb-cfg').value); toast('Config saved. Reloading'); setTimeout(() => location.reload(), 600); }
+      catch { toast('That doesn’t look like a Firebase config'); }
+    };
+    return;
+  }
+  syncInfo ||= await syncUser().catch(() => ({ available: false }));
+  const u = syncInfo.user;
+  box.innerHTML = u
+    ? `<div class="row"><div><div class="ttl" style="font-size:17px">${esc(u.name || u.email || 'Signed in')}</div><div class="meta">${esc(u.email || '')} · ${remoteName() === 'firebase' ? 'SYNC ON' : 'CONNECTING…'}</div></div><button class="btn" type="button" id="fb-out">SIGN OUT</button></div>`
+    : `<div class="meta" style="margin:0 0 8px">Sign in to sync this device with your other devices and the iPhone app.</div>
+       <div class="btns"><button class="btn pri" type="button" id="fb-google">SIGN IN WITH GOOGLE</button></div>`;
+  if ($('fb-google')) $('fb-google').onclick = async () => {
+    try { await signIn('google'); syncInfo = null; await startSync(); toast('Signed in. Sync is on'); renderSetup(); }
+    catch (e) { toast('Sign-in didn’t finish'); console.warn(e); }
+  };
+  if ($('fb-out')) $('fb-out').onclick = async () => { await signOutSync(); syncInfo = null; toast('Signed out. Saving on this device only'); renderSetup(); };
+}
 
 if ('serviceWorker' in navigator && !window.claude?.use && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});

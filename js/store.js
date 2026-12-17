@@ -1,13 +1,25 @@
-// Saving. The app keeps its state in this browser (localStorage). When it runs
-// as a claude.ai artifact and the private per-person database is available,
-// it also saves there so the data survives and follows you between devices.
+// Saving. The app always keeps its state in this browser (localStorage), so it
+// works offline. If a sync backend is available it also saves there, and on
+// load it merges the two copies record by record (see sync.js), so edits from
+// another device or browser are kept rather than overwritten.
+//
+// Backends:
+// - claude.ai artifact preview: the private per-person artifact database.
+// - (next) a shared cloud backend, used by the web app, iPhone and Watch.
+
+import { stamp, merge } from './sync.js';
 
 const KEY = 'outpost-state-v1';
+let snapshot = null;   // last saved copy, to see what changed
+
+const clone = s => JSON.parse(JSON.stringify(s));
 
 export function loadLocal() {
   try {
     const raw = localStorage.getItem(KEY);
-    return raw ? JSON.parse(raw) : null;
+    const s = raw ? JSON.parse(raw) : null;
+    snapshot = s ? clone(s) : null;
+    return s;
   } catch { return null; }
 }
 
@@ -15,41 +27,163 @@ function saveLocal(state) {
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {}
 }
 
-let remote = null;       // {ref} when the artifact db is usable
+let remote = null;       // {name, pull(), push(state), subscribe(cb)}
 let timer = null;
-let pending = null;
-
-export async function connectRemote(onRemote) {
-  try {
-    const use = window.claude?.use;
-    if (!use) return false;
-    const [db, user] = await Promise.all([use('db'), use('user')]);
-    if (!db || !user) return false;
-    const id = await user.id();
-    if (!id) return false;
-    const ref = db.doc(`data/users/${id}/state`);
-    const snap = await Promise.race([ref.get(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 10000))]);
-    remote = { ref };
-    if (snap.exists && !snap.metadata?.fromCache) {
-      const data = snap.data();
-      if (data && data.json) onRemote(JSON.parse(data.json));
-    }
-    return true;
-  } catch { remote = null; return false; }
-}
+let onRemote = null;
 
 export function save(state) {
-  state.savedAt = Date.now();
+  stamp(snapshot, state);
+  snapshot = clone(state);
   saveLocal(state);
-  pending = state;
   clearTimeout(timer);
   timer = setTimeout(flush, 800);
 }
 
-async function flush() {
-  if (!remote || !pending) return;
-  const s = pending; pending = null;
-  try { await remote.ref.set({ json: JSON.stringify(s), savedAt: s.savedAt }); } catch {}
+// Take a merged state as-is (its timestamps are already right).
+export function adopt(state) {
+  snapshot = clone(state);
+  saveLocal(state);
 }
 
-export const remoteActive = () => !!remote;
+async function flush() {
+  if (!remote) return;
+  try {
+    const merged = await remote.push(clone(snapshot));
+    if (merged && merged.savedAt !== snapshot.savedAt) onRemote?.(merged);
+  } catch (e) { console.warn('sync push failed', e); }
+}
+
+// Connect a backend, pull its copy and merge it in. onMerged(state) receives
+// a merged state whenever another device's changes arrive.
+export async function connectRemote(getState, onMerged) {
+  onRemote = theirs => {
+    const merged = merge(getState(), theirs);
+    adopt(merged);
+    onMerged(merged);
+  };
+  try {
+    remote = (await firebaseBackend()) || (await artifactBackend());
+    if (!remote) return false;
+    const theirs = await remote.pull();
+    if (theirs) onRemote(theirs);
+    remote.subscribe?.(theirs => { if (theirs.savedAt !== snapshot?.savedAt) onRemote(theirs); });
+    clearTimeout(timer); timer = setTimeout(flush, 200);
+    return true;
+  } catch (e) { console.warn('sync unavailable', e); remote = null; return false; }
+}
+
+export const remoteName = () => remote?.name || null;
+
+// ---------- Firebase (web app, and later the iPhone and Watch apps) ----------
+// The Firebase web config is not a secret: access is guarded by sign-in and
+// the Firestore rules in firestore.rules. It comes from js/firebase-config.js,
+// or from Settings (saved in this browser).
+
+const CFG_KEY = 'outpost-firebase-config';
+let fb = null;           // {sdk, auth, db}
+
+export async function firebaseConfig() {
+  try { const c = JSON.parse(localStorage.getItem(CFG_KEY) || 'null'); if (c?.apiKey) return c; } catch {}
+  try { const m = await import('./firebase-config.js'); if (m.default?.apiKey) return m.default; } catch {}
+  return null;
+}
+
+export function setFirebaseConfig(text) {
+  // Accept either JSON or the `const firebaseConfig = {...}` snippet Firebase shows.
+  const body = text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1);
+  let cfg;
+  try { cfg = JSON.parse(body); }
+  catch { cfg = JSON.parse(body.replace(/([{,]\s*)([A-Za-z_]\w*)\s*:/g, '$1"$2":').replace(/'/g, '"').replace(/,\s*}/, '}')); }
+  if (!cfg.apiKey || !cfg.projectId) throw new Error('missing apiKey or projectId');
+  localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
+  return cfg;
+}
+
+async function firebase() {
+  if (fb) return fb;
+  if (window.claude?.use) return null;          // the claude.ai preview can't reach Firebase
+  const cfg = await firebaseConfig();
+  if (!cfg) return null;
+  const sdk = await import('./vendor/firebase.js');
+  const app = sdk.initializeApp(cfg);
+  const auth = sdk.getAuth(app);
+  await sdk.setPersistence(auth, sdk.browserLocalPersistence);
+  try { await sdk.getRedirectResult(auth); } catch (e) { console.warn(e); }
+  const db = sdk.initializeFirestore(app, { localCache: sdk.persistentLocalCache() });
+  fb = { sdk, auth, db };
+  return fb;
+}
+
+export async function syncUser() {
+  const f = await firebase();
+  if (!f) return { available: false };
+  const user = await new Promise(r => { const off = f.sdk.onAuthStateChanged(f.auth, u => { off(); r(u); }); });
+  return { available: true, user: user ? { name: user.displayName, email: user.email } : null };
+}
+
+export async function signIn(kind = 'google') {
+  const f = await firebase();
+  if (!f) throw new Error('Firebase is not set up');
+  const provider = kind === 'apple' ? new f.sdk.OAuthProvider('apple.com') : new f.sdk.GoogleAuthProvider();
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  if (standalone) return f.sdk.signInWithRedirect(f.auth, provider);
+  try { await f.sdk.signInWithPopup(f.auth, provider); }
+  catch (e) { if (/popup/.test(e.code || '')) return f.sdk.signInWithRedirect(f.auth, provider); throw e; }
+}
+
+export async function signOutSync() {
+  const f = await firebase();
+  if (f) await f.sdk.signOut(f.auth);
+  remote = null;
+}
+
+async function firebaseBackend() {
+  const f = await firebase();
+  if (!f) return null;
+  const user = await new Promise(r => { const off = f.sdk.onAuthStateChanged(f.auth, u => { off(); r(u); }); });
+  if (!user) return null;
+  const { sdk, db } = f;
+  // One document per person: users/{uid}/sync/state. The iPhone and Watch apps
+  // read and write the same document with the same merge rules.
+  const ref = sdk.doc(db, 'users', user.uid, 'sync', 'state');
+  const parse = snap => { const d = snap.exists() ? snap.data() : null; return d?.json ? JSON.parse(d.json) : null; };
+  return {
+    name: 'firebase',
+    async pull() {
+      return sdk.runTransaction(db, async tx => parse(await tx.get(ref)));
+    },
+    async push(state) {
+      // read, merge, write in one transaction so two devices can't clobber each other
+      return sdk.runTransaction(db, async tx => {
+        const theirs = parse(await tx.get(ref));
+        const merged = theirs ? merge(state, theirs) : state;
+        tx.set(ref, { json: JSON.stringify(merged), savedAt: merged.savedAt, updatedAt: sdk.serverTimestamp(), schema: 1 });
+        return merged;
+      });
+    },
+    subscribe(cb) {
+      sdk.onSnapshot(ref, snap => { if (!snap.metadata.hasPendingWrites) { const t = parse(snap); if (t) cb(t); } });
+    },
+  };
+}
+
+// ---------- claude.ai artifact preview: its private per-person database ----------
+async function artifactBackend() {
+  const use = window.claude?.use;
+  if (!use) return null;
+  const [db, user] = await Promise.all([use('db'), use('user')]);
+  if (!db || !user) return null;
+  const id = await user.id();
+  if (!id) return null;
+  const ref = db.doc(`data/users/${id}/state`);
+  return {
+    name: 'claude',
+    async pull() {
+      const snap = await Promise.race([ref.get(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 10000))]);
+      if (!snap.exists || snap.metadata?.fromCache) return null;
+      const d = snap.data();
+      return d?.json ? JSON.parse(d.json) : null;
+    },
+    async push(s) { await ref.set({ json: JSON.stringify(s), savedAt: s.savedAt }); return s; },
+  };
+}

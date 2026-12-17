@@ -268,10 +268,6 @@
 }
 :root[data-skin=field] .agenda .item,:root[data-skin=field] .agenda .item.q{border-left:4px solid var(--rc)}
 
-/* v0.9 place search */
-:root[data-skin=field] .psug{background:var(--panel);border:0;border-radius:14px;box-shadow:var(--lift);margin-top:6px}
-:root[data-skin=field] .psug-i{border-top-color:#ECEAE3;padding:10px 14px}
-:root[data-skin=field] .psug-i b{font-family:'Space Grotesk',sans-serif}
-:root[data-skin=field] .psug-i:is(:hover,.on){background:var(--acc-bg)}
-:root[data-skin=field] .psug-src{padding:8px 14px;font-family:'IBM Plex Mono',monospace}
+/* v0.9.1 places via Apple Maps */
+:root[data-skin=field] .pfind .btn{border-radius:999px}
 :root[data-skin=field] .place.exact{color:var(--acc)}

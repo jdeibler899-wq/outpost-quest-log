@@ -1,102 +1,57 @@
-// Place search for tasks. Uses Photon, a free OpenStreetMap search made for
-// type-ahead (https://photon.komoot.io), biased toward where you are. A chosen
-// place keeps its coordinates, so Apple Maps opens on the exact spot.
-// The public server is meant for light use, so searches are debounced and
-// only run after 3 letters.
+// Places for tasks. Apple Maps does the searching: "Find in Apple Maps" opens
+// it with what you typed, and a shared Apple Maps link pasted back into the
+// place box pins the exact spot (item.geo), so the task opens right there.
 
-const NEAR_KEY = 'outpost-near';
+const URL_RE = /https?:\/\/(?:maps\.apple\.com|maps\.apple|collections\.apple\.com)\/\S*/i;
 
+// Link that opens a task's place. A pinned link or coordinates open the exact spot.
 export function mapsUrl(name, geo) {
+  if (geo?.url) return geo.url;
   const q = encodeURIComponent(name || geo?.addr || 'Pin');
   return geo?.lat != null ? `https://maps.apple.com/?q=${q}&ll=${geo.lat},${geo.lon}` : `https://maps.apple.com/?q=${q}`;
 }
 
-export function nearCached() {
-  try { const n = JSON.parse(localStorage.getItem(NEAR_KEY)); return n && Date.now() - n.at < 7 * 864e5 ? n : null; } catch { return null; }
-}
+// Apple Maps search for typed text (it searches near you).
+export const findUrl = text => `https://maps.apple.com/?q=${encodeURIComponent(text.trim())}`;
 
-// Ask the browser for a rough location once in a while (the user is asked the first time).
-export function refreshNear() {
-  const n = nearCached();
-  if (n && Date.now() - n.at < 864e5) return Promise.resolve(n);
-  if (!navigator.geolocation) return Promise.resolve(n);
-  return new Promise(res => navigator.geolocation.getCurrentPosition(
-    p => { const v = { lat: +p.coords.latitude.toFixed(3), lon: +p.coords.longitude.toFixed(3), at: Date.now() }; try { localStorage.setItem(NEAR_KEY, JSON.stringify(v)); } catch {} res(v); },
-    () => res(n), { maximumAge: 36e5, timeout: 8000, enableHighAccuracy: false }));
-}
+const num = v => (v != null && v !== '' && !Number.isNaN(+v) ? +(+v).toFixed(6) : null);
 
-function label(p) {
-  const street = [p.housenumber, p.street].filter(Boolean).join(' ');
-  const name = p.name || street || p.city || '';
-  const addr = [p.name && street, p.city || p.town || p.village, p.state].filter(Boolean).join(', ');
-  return { name, addr };
-}
-
-const miles = (a, b) => {
-  const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2;
-  return 3959 * 2 * Math.asin(Math.sqrt(h));
-};
-
-let ctl = null;
-export async function searchPlaces(q, near = nearCached()) {
-  q = q.trim();
-  if (q.length < 3) return [];
-  ctl?.abort(); ctl = new AbortController();
-  const u = new URL('https://photon.komoot.io/api/');
-  u.searchParams.set('q', q); u.searchParams.set('limit', '6'); u.searchParams.set('lang', 'en');
-  if (near) { u.searchParams.set('lat', near.lat); u.searchParams.set('lon', near.lon); }
-  const r = await fetch(u, { signal: ctl.signal });
-  if (!r.ok) throw new Error('search ' + r.status);
-  const j = await r.json();
-  return (j.features || []).map(f => {
-    const { name, addr } = label(f.properties || {});
-    const [lon, lat] = f.geometry?.coordinates || [];
-    const out = { name, addr, lat: +(+lat).toFixed(6), lon: +(+lon).toFixed(6) };
-    if (near && lat != null) out.mi = miles(near, out);
-    return out;
-  }).filter(x => x.name && !Number.isNaN(x.lat));
-}
-
-// Best effort: give a typed place real coordinates by taking the closest match.
-export async function resolvePlace(name) {
-  const near = nearCached();
-  if (!near || !name) return null;
+// Text pasted from Apple Maps (Share → Copy, or the link on its own).
+// Returns { name, geo } or null when there is no Apple Maps link in it.
+export function parseMapsLink(text, fallbackName = '') {
+  const m = String(text || '').match(URL_RE);
+  if (!m) return null;
+  const url = m[0].replace(/[).,]+$/, '');
+  let name = String(text).replace(m[0], '').replace(/\s+/g, ' ').trim();
+  const geo = { url };
   try {
-    const hits = await searchPlaces(name, near);
-    const best = hits.find(h => h.mi != null && h.mi < 30);
-    return best ? { lat: best.lat, lon: best.lon, addr: best.addr, name: best.name } : null;
-  } catch { return null; }
+    const u = new URL(url), q = u.searchParams;
+    const ll = (q.get('ll') || q.get('coordinate') || q.get('sll') || '').split(',');
+    const lat = num(ll[0]), lon = num(ll[1]);
+    if (lat != null && lon != null) { geo.lat = lat; geo.lon = lon; }
+    const addr = q.get('address'); if (addr) geo.addr = addr;
+    name ||= q.get('name') || q.get('q') || '';
+  } catch {}
+  name ||= fallbackName || geo.addr?.split(',')[0] || 'Pinned place';
+  return { name, geo };
 }
 
-// A type-ahead under a text input. onPick({name, geo}) runs when a result is chosen.
-export function attachPlaceSearch(input, onPick) {
-  const list = document.createElement('div');
-  list.className = 'psug'; list.setAttribute('role', 'listbox'); list.hidden = true;
-  input.setAttribute('role', 'combobox'); input.setAttribute('aria-autocomplete', 'list'); input.setAttribute('aria-expanded', 'false');
-  input.after(list);
-  let t, items = [], active = -1, asked = false;
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const show = html => { list.innerHTML = html; list.hidden = !html; input.setAttribute('aria-expanded', String(!!html)); };
-  const draw = () => show(items.map((p, i) => `<button type="button" role="option" class="psug-i ${i === active ? 'on' : ''}" data-i="${i}">
-      <b>${esc(p.name)}</b><span>${esc(p.addr)}${p.mi != null ? ` · ${p.mi < 10 ? p.mi.toFixed(1) : Math.round(p.mi)} mi` : ''}</span></button>`).join('')
-    + (items.length ? '<div class="psug-src">Search: OpenStreetMap</div>' : ''));
-  const run = async () => {
-    const q = input.value;
-    if (q.trim().length < 3) { items = []; show(''); return; }
-    try { items = await searchPlaces(q); active = -1; draw(); if (!items.length) show('<div class="psug-src">No matches. It will be saved as typed.</div>'); }
-    catch (e) { if (e.name !== 'AbortError') show('<div class="psug-src">Place search is offline. It will be saved as typed.</div>'); }
-  };
-  input.addEventListener('focus', () => { if (!asked) { asked = true; refreshNear(); } });
-  input.addEventListener('input', () => { clearTimeout(t); t = setTimeout(run, 350); onPick({ name: input.value.trim() || null, geo: null }, true); });
-  input.addEventListener('keydown', e => {
-    if (list.hidden || !items.length) return;
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); active = (active + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length; draw(); }
-    else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); e.stopPropagation(); pick(items[active]); }
-    else if (e.key === 'Escape') { e.stopPropagation(); show(''); }
+// Wire a place text box: "Find in Apple Maps" button plus paste-a-link pinning.
+// onChange({ name, geo }) runs on typing (geo undefined: keep any pin) and when a link is pasted.
+export function attachPlaceBox(input, onChange) {
+  const row = document.createElement('div');
+  row.className = 'pfind';
+  row.innerHTML = `<button type="button" class="btn">Find in Apple Maps</button><span class="meta">Pick the spot there, tap Share, then Copy, and paste it here to pin it.</span>`;
+  (input.closest('label') || input).after(row);
+  let before = input.value;
+  row.querySelector('button').addEventListener('click', () => {
+    const t = input.value.trim();
+    window.open(t ? findUrl(t) : 'https://maps.apple.com/', '_blank', 'noopener');
   });
-  const pick = p => { input.value = p.name; show(''); onPick({ name: p.name, geo: { lat: p.lat, lon: p.lon, addr: p.addr } }, false); };
-  list.addEventListener('pointerdown', e => e.preventDefault()); // keep focus in the input
-  list.addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) pick(items[+b.dataset.i]); });
-  input.addEventListener('blur', () => setTimeout(() => show(''), 150));
+  input.addEventListener('focus', () => { before = input.value; });
+  input.addEventListener('input', () => {
+    const hit = parseMapsLink(input.value, before);
+    if (hit) { input.value = hit.name; onChange(hit, false); }
+    else { before = input.value; onChange({ name: input.value.trim() || null, geo: undefined }, true); } // undefined = keep the pin while renaming
+  });
 }

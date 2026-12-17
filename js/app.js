@@ -2,7 +2,7 @@ import { dayKey, addDays, fromKey, weekStart, fmtDay, fmtTime, fmtHour, dowName,
 import { sortInput, parseChunk } from './parser.js';
 import { RULES, TYPES, newState, levelInfo, missCost, complete, habitCheck, fortify, rollover, weekReport, weekSummaryText, today, isOverdue, pickBonus, DEFAULT_REGIONS, REGION_COLORS, itemsOn } from './game.js';
 import { ICONS, iconFor, iconSvg } from './icons.js';
-import { mapsUrl, attachPlaceSearch, resolvePlace } from './places.js';
+import { mapsUrl, attachPlaceBox } from './places.js';
 import * as notify from './notify.js';
 import { describe as repeatText, track, grid, cleanRule, occursOn } from './repeat.js';
 import { loadLocal, save, adopt, connectRemote, remoteName, syncUser, signIn, signOutSync, firebaseConfig, setFirebaseConfig, syncError, firebaseHandle } from './store.js';
@@ -35,7 +35,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const regionName = id => state.settings.regions.find(r => r.id === id)?.name || 'Unsorted';
 const regionColor = id => state.settings.regions.find(r => r.id === id)?.color || '#8F978F';
 const PIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg>';
-const placeLink = (place, geo) => place ? `<a class="place ${geo ? 'exact' : ''}" href="${esc(mapsUrl(place, geo))}" target="_blank" rel="noopener" aria-label="Open ${esc(place)} in Apple Maps" title="${esc(geo?.addr || 'Search Apple Maps for this')}">${PIN}<span>${esc(place)}${geo?.addr ? `<em> · ${esc(geo.addr.split(',')[0])}</em>` : ''}</span></a>` : '';
+const placeLink = (place, geo) => place ? `<a class="place ${geo ? 'exact' : ''}" href="${esc(mapsUrl(place, geo))}" target="_blank" rel="noopener" aria-label="Open ${esc(place)} in Apple Maps" title="${esc(geo ? geo.addr || 'Pinned in Apple Maps' : 'Search Apple Maps for this')}">${PIN}<span>${esc(place)}${geo?.addr ? `<em> · ${esc(geo.addr.split(',')[0])}</em>` : ''}</span></a>` : '';
 const now = () => new Date();
 const tday = () => today(state, now());
 const byTime = (a, b) => (a.time || '00:00').localeCompare(b.time || '00:00');
@@ -259,13 +259,6 @@ function quickPreview() {
   ].join('')).join('<span class="sep">+</span>');
 }
 // Typed places get real coordinates in the background when a close match is found.
-function pinPlaces(items) {
-  for (const it of items) if (it.place && !it.geo) resolvePlace(it.place).then(g => {
-    if (!g) return;
-    const live = state.items.find(x => x.id === it.id);
-    if (live && live.place === it.place && !live.geo) { live.geo = { lat: g.lat, lon: g.lon, addr: g.addr }; save(state); committed = JSON.stringify(state); render(); }
-  });
-}
 function closePop() { $('qa-pop')?.remove(); }
 function openPop(chipEl) {
   closePop();
@@ -282,7 +275,7 @@ function openPop(chipEl) {
     time: `<label class="f"><span class="lbl">Time</span><input type="time" data-k="time" value="${esc(p.time || '')}"></label>
       <div class="pop-quick">${[['9 AM', '09:00'], ['Noon', '12:00'], ['5 PM', '17:00'], ['7 PM', '19:00'], ['No time', '']].map(([t, v]) => `<button type="button" class="btn" data-set-time="${v}">${t}</button>`).join('')}</div>`,
     region: `<div class="lbl">Region</div><div class="pop-regs">${state.settings.regions.map(r => `<button type="button" class="btn reg-pick ${r.id === p.region ? 'on' : ''}" style="--rc:${esc(r.color)}" data-set-region="${esc(r.id)}">${esc(r.name)}</button>`).join('')}</div>`,
-    place: `<label class="f"><span class="lbl">Place</span><input type="text" data-k="place" id="qa-place" value="${esc(p.place || '')}" placeholder="Search places near you" autocomplete="off"></label>
+    place: `<label class="f"><span class="lbl">Place</span><input type="text" data-k="place" id="qa-place" value="${esc(p.place || '')}" placeholder="Place name, or paste an Apple Maps link" autocomplete="off"></label>
       <div id="qa-maps">${placeLink(p.place, p.geo)}</div>`,
   }[f];
   pop.innerHTML = body + `<div class="pop-foot"><button type="button" class="btn pri" data-pop-done>Done</button></div>`;
@@ -296,7 +289,8 @@ function openPop(chipEl) {
     fix[k] = v === '' ? null : v;
     update();
   });
-  if ($('qa-place')) attachPlaceSearch($('qa-place'), ({ name, geo }, typing) => {
+  if ($('qa-place')) attachPlaceBox($('qa-place'), ({ name, geo }, typing) => {
+    if (geo === undefined) geo = name ? fix.geo || p.geo || null : null;
     fix.place = name; fix.geo = geo; update();
     $('qa-maps').innerHTML = placeLink(name, geo);
     if (!typing) { closePop(); $('qa').focus(); }
@@ -320,7 +314,6 @@ function quickAdd() {
   const added = [];
   for (const d of items) added.push({ id: uid(), title: d.title, type: d.type === 'review' ? 'side' : d.type, region: d.region, date: d.date, time: d.time, notes: '', done: false, created: Date.now(), ...(d.place ? { place: d.place, ...(d.geo ? { geo: d.geo } : {}) } : {}), ...(d.repeat ? { repeat: d.repeat, hits: {} } : {}) });
   state.items.push(...added);
-  pinPlaces(added);
   $('qa').value = ''; qaFix = []; closePop(); quickPreview();
   pickBonus(state, tday());
   blip();
@@ -549,7 +542,7 @@ function editSheet(it, { isNew = false, isDraft = false } = {}, onSave, onDelete
     ${repeatFields(it)}
     ${it.repeat && it.hits && !isDraft ? historyBlock(it) : ''}
     <div class="grid2">
-      <label class="f"><span class="lbl">Place</span><input type="text" name="place" id="e-place" value="${esc(it.place || '')}" placeholder="Search places" autocomplete="off"></label>
+      <label class="f"><span class="lbl">Place</span><input type="text" name="place" id="e-place" value="${esc(it.place || '')}" placeholder="Place name, or paste an Apple Maps link" autocomplete="off"></label>
       <label class="f"><span class="lbl">Icon</span><select name="icon" id="e-icon"><option value="">Auto (${esc(ICONS[iconFor({ ...it, icon: null })][0])})</option>${Object.entries(ICONS).map(([k, [t]]) => `<option value="${k}" ${it.icon === k ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
     </div>
     <div id="e-maps">${placeLink(it.place, it.geo)}</div>
@@ -571,7 +564,7 @@ function editSheet(it, { isNew = false, isDraft = false } = {}, onSave, onDelete
   });
   wireRepeat();
   sheetGeo = it.geo || null;
-  attachPlaceSearch($('e-place'), ({ name, geo }) => { sheetGeo = geo; $('e-maps').innerHTML = placeLink(name, geo); });
+  attachPlaceBox($('e-place'), ({ name, geo }) => { if (geo === undefined) geo = name ? sheetGeo : null; sheetGeo = geo; $('e-maps').innerHTML = placeLink(name, geo); });
   liveFill(isNew);
 }
 
@@ -865,7 +858,7 @@ $('cap-manual').onclick = () => editSheet({ title: '', type: 'main', region: 'wo
   const it = { id: uid(), ...patch, done: false, created: Date.now(), ...(patch.repeat ? { hits: {} } : {}) };
   for (const k of ['geo', 'alert', 'icon', 'place']) if (it[k] == null) delete it[k];
   state.items.push(it);
-  pinPlaces([it]);
+  
   if (patch.type === 'side') pickBonus(state, tday());
   const f = filedMsg([it]); commit(f.msg, { go: f.go });
 });
@@ -1037,7 +1030,7 @@ save(state);
   const lv = levelInfo(state.stats.xp), d = tday();
   const due = state.items.filter(i => i.type === 'main' && !i.done && i.date && i.date <= d).length;
   boot([
-    'OUTPOST OS v0.9  ·  PERSONAL TERMINAL',
+    'OUTPOST OS v0.9.1  ·  PERSONAL TERMINAL',
     '(C) 2026 OUTPOST COUNCIL. NO WARRANTY. MAYBE SOME.',
     '',
     `> MEMORY CHECK ............ OK`,

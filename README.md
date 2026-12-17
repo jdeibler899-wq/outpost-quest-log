@@ -123,10 +123,10 @@ tests/rules.test.js    tests
 
 ## v0.9: real places and alerts
 
-- **Place search.** Typing a place (quick-add place chip or the edit sheet) searches real places near you through Photon (free OpenStreetMap search). Picking one saves its coordinates in `item.geo`, so the Apple Maps link opens the exact spot. Places typed without picking get matched to the closest result in the background.
+- **Places via Apple Maps (v0.9.1).** The place box has a "Find in Apple Maps" button that opens Apple Maps searching for what you typed. Pick the spot there, Share → Copy, and paste back into the place box: the link is saved in `item.geo` (`url`, plus `lat/lon/addr` when the link carries them), so the task opens that exact place. (v0.9's in-app OpenStreetMap search was removed; Justin found it weak.)
 - **Alerts.** Settings → Alerts turns on notifications, with a default lead time; each task can override it (Alert in the edit sheet). Alerts fire while the app is open or in the background. Opening the app after it was closed shows a recap of missed alerts. On iPhone, notifications need the Home Screen version (iOS 16.4+).
 - Alerts with the app fully closed wait for the native iPhone app (decided 2026-12-17).
-- Logic: `js/places.js`, `js/notify.js` (`alertsBetween` is tested in `tests/notify.test.js`).
+- Logic: `js/places.js` (`parseMapsLink`), `js/notify.js` (`alertsBetween`); tests in `tests/notify.test.js` and `tests/places.test.js`.
 
 ## v0.8.1: where did it go?
 - Filing anything shows where it landed ("Call mom: in Coming up, Tue 22 Dec") with a Show button that jumps there and highlights it.

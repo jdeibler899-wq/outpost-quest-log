@@ -7,7 +7,9 @@
 // - a deleted record is remembered in `deleted` {id: time}, so it can't come back.
 // - log entries are append-only and merge by id.
 // - happiness history keeps every day either copy knows.
-// - stats, settings and the day counter come from the copy saved last.
+// - settings come from the copy whose settings changed last (settingsAt), so a
+//   device that merely re-saves can't undo a rename made elsewhere.
+// - stats and the day counter come from the copy saved last.
 
 const rid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
@@ -27,6 +29,8 @@ export function stamp(prev, next, now = Date.now()) {
     for (const id of before.keys()) if (!ids.has(id)) next.deleted[id] = now;
   }
   for (const l of next.log) if (!l.id) l.id = rid();
+  const changed = !prev || JSON.stringify(prev.settings) !== JSON.stringify(next.settings);
+  next.settingsAt = changed ? now : (prev.settingsAt || next.settingsAt || 0);
   next.savedAt = now;
   return next;
 }
@@ -62,6 +66,7 @@ export function merge(a, b) {
     history: { ...older.history, ...newer.history },
     log,
     deleted,
+    ...((older.settingsAt || 0) > (newer.settingsAt || 0) ? { settings: older.settings, settingsAt: older.settingsAt } : {}),
     savedAt: newer.savedAt,
   };
 }

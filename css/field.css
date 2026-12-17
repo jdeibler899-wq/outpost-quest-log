@@ -240,3 +240,30 @@
 :root[data-skin=field] .hkey{font:500 11px var(--mono)}
 :root[data-skin=field] .item.rpt .meta{color:var(--acc)}
 :root[data-skin=field] input[type=number]{background:var(--panel);border:1px solid var(--c3);border-radius:12px;color:var(--c);padding:10px 12px;font:16px var(--sans)}
+
+/* icons, region colors, places, quick-add pickers */
+:root[data-skin=field] .item{border-left:4px solid var(--rc)}
+:root[data-skin=field] .item.late{border-left:4px solid var(--rc)}
+:root[data-skin=field] .ico{border:0;border-radius:12px;background:color-mix(in srgb,var(--rc) 13%,#fff);color:var(--rc)}
+:root[data-skin=field] .item.done .ico{opacity:.55}
+:root[data-skin=field] .item.rpt .meta{color:var(--c2)}
+:root[data-skin=field] .place{color:var(--acc);font:500 12px var(--sans)}
+:root[data-skin=field] .chip[data-qa]{border:1px solid var(--c3);background:var(--panel);color:var(--c);font:500 13px var(--sans);padding:4px 10px}
+:root[data-skin=field] .chip[data-qa]:hover{border-color:var(--c)}
+:root[data-skin=field] .chip.main[data-qa]{background:var(--c);color:var(--lime);border-color:var(--c)}
+:root[data-skin=field] .chip.kind[data-qa]{background:var(--acc-bg);color:var(--acc);border-color:transparent}
+:root[data-skin=field] .chip.reg[data-qa]{background:color-mix(in srgb,var(--rc) 12%,#fff);color:var(--rc);border-color:transparent}
+:root[data-skin=field] .qa-t{font:500 12px var(--sans)}
+:root[data-skin=field] .qpop{background:var(--panel);border:0;border-radius:18px;box-shadow:var(--lift)}
+:root[data-skin=field] .reg-pick{border-left-width:4px!important}
+:root[data-skin=field] .regrow{border-left:0;padding:12px 14px;background:var(--panel);border-radius:16px;box-shadow:var(--card)}
+:root[data-skin=field] .regrow input{border-left:4px solid var(--rc)}
+:root[data-skin=field] .sw-dot.on{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--dc)}
+:root[data-skin=field] .item.pop::after{box-shadow:0 0 0 0 var(--rc)}
+:root[data-skin=field] .ripple{background:var(--c)}
+:root[data-skin=field] .btn.pri .ripple,:root[data-skin=field] nav.tabs a[aria-current=page] .ripple{background:#fff}
+@media(min-width:960px){
+  :root[data-skin=field] .day .evs span{border-left-color:var(--rc)}
+  :root[data-skin=field] .day .evs span.q{border-left-color:var(--rc);background:color-mix(in srgb,var(--rc) 12%,#fff)}
+}
+:root[data-skin=field] .agenda .item,:root[data-skin=field] .agenda .item.q{border-left:4px solid var(--rc)}

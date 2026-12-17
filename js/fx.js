@@ -148,8 +148,25 @@ export function enter(section) {
   section.classList.remove('enter'); void section.offsetWidth; section.classList.add('enter');
   const rows = section.querySelectorAll('main > *, .col > *, .list > *, .perks > *, .week > *');
   let i = 0;
-  for (const r of rows) { if (i > 24) break; r.classList.add('rise'); r.style.setProperty('--i', i++); }
-  setTimeout(() => { section.classList.remove('enter'); for (const r of rows) r.classList.remove('rise'); }, 1600);
+  for (const r of rows) { if (i > 12) break; r.classList.add('rise'); r.style.setProperty('--i', i++); }
+  setTimeout(() => { section.classList.remove('enter'); for (const r of rows) r.classList.remove('rise'); }, 600);
+}
+
+// Press feedback: a quick ripple from where the finger or pointer landed.
+export function ripples() {
+  document.addEventListener('pointerdown', e => {
+    if (calm()) return;
+    const el = e.target.closest('.btn,.chk,.item,.chip,nav.tabs a,.day,.perk,.theme,.pill,.rd span,.sw-dot');
+    if (!el || el.closest('dialog form') && el.matches('.item')) return;
+    const r = el.getBoundingClientRect(), d = Math.max(r.width, r.height) * 2;
+    const w = document.createElement('span');
+    w.className = 'ripple';
+    w.style.cssText = `width:${d}px;height:${d}px;left:${e.clientX - r.left - d / 2}px;top:${e.clientY - r.top - d / 2}px`;
+    if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
+    el.classList.add('rippling');
+    el.append(w);
+    setTimeout(() => { w.remove(); if (!el.querySelector('.ripple')) el.classList.remove('rippling'); }, 550);
+  }, { passive: true });
 }
 export function glitch(el) {
   if (calm()) return;

@@ -27,6 +27,8 @@ const DEADLINE_WORDS = /\b(by|due|before|deadline)\b/;
 // Region keyword lists. Region ids are fixed; their display names are set by
 // the player in Settings.
 export const REGION_RULES = [
+  // Teaching and grading count as work unless changed by hand.
+  ['work', /\b(teach|teaching|taught|grade|grading|graded|lesson|lessons|lesson plans?|students?|syllabus|rubric|quiz|quizzes|exams?|essays?|homework|curriculum|unit plan|parent[- ]teacher|iep|faculty|staff meeting|department|school|classroom|sub plans?|period [1-9]|[1-9](?:st|nd|rd|th) period|progress reports?|report cards?|gradebook|canvas)\b/],
   ['people', /\b(lunch|dinner|coffee|drinks|brunch|breakfast) with\b/],
   ['health', /\b(dentist|doctor|dr\.?|gym|run|running|workout|work out|therapy|therapist|pharmacy|meds|medicine|prescription|yoga|physio|check-?up|eye|clinic|vet|walk|sleep|stretch|lift)\b/],
   ['work', /\b(report|meeting|mtg|standup|stand-up|client|boss|office|work|project|deck|slides|grade|grades|lesson|lessons|presentation|invoice|q[1-4]|email|e-mail|inbox|interview|conference|deadline|proposal|budget|students?|syllabus|unit plan)\b/],
@@ -118,6 +120,20 @@ export function parseChunk(raw, now = new Date()) {
     const gone = rp.match + (after ? after[0] : '');
     text = (text.slice(0, at) + ' ' + text.slice(at + gone.length)).replace(/\s{2,}/g, ' ').trim();
     low = text.toLowerCase();
+  }
+
+  // ---- place: "at Olive Garden", "@ Home Depot", "at the library" ----
+  let place = null;
+  {
+    const pm = text.match(/(?:^|\s)(?:at|@)\s+((?:the\s+)?(?:[A-Z][\w'’&.-]*|library|gym|park|school|office|church|mall|airport|beach|pool|store|bank|clinic|hospital|station)(?:\s+(?:[A-Z][\w'’&.-]*|of|and|&|on))*)/);
+    if (pm && !/^(?:the\s+)?(?:noon|midday|night|home|work)$/i.test(pm[1]) && !/^\d/.test(pm[1])) {
+      place = pm[1].replace(/\s+(?:of|and|&|on)$/i, '').trim();
+      let end = pm.index + pm[0].length;
+      const hr = text.slice(end).match(/^\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?(?![:\d]|\s*(?:st|nd|rd|th|\/|am|pm|a\.?m|p\.?m|days?|weeks?|min|hours?))\b/i);
+      if (hr && Number(hr[1]) <= 23) { time = Number(hr[1]) > 12 ? to24(hr[1], hr[2]) : guessHour(hr[1], hr[2]); end += hr[0].length; }
+      text = (text.slice(0, pm.index) + ' ' + text.slice(end)).replace(/\s{2,}/g, ' ').trim();
+      low = text.toLowerCase();
+    }
   }
 
   // ---- dates ----
@@ -252,7 +268,7 @@ export function parseChunk(raw, now = new Date()) {
     date = nextOn(repeat, date || today, date || today) || date || today;
     flags = flags.filter(f => !/past/.test(f));
   }
-  return { title, type, region, date, time, repeat, flags, raw };
+  return { title, type, region, date, time, repeat, place, flags, raw };
 }
 
 function fmt12(t) {

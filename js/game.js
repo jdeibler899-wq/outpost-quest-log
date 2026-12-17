@@ -33,12 +33,14 @@ export const TYPES = {
   main: 'Main quest', side: 'Side quest', event: 'Event', reminder: 'Reminder', review: 'Needs review',
 };
 
+// Region colors. Work is blue by default; red is kept free so it can be picked for work too.
+export const REGION_COLORS = ['#2F5FD0', '#C8372D', '#1B6B44', '#C2620A', '#7A4FC2', '#0F8C8C', '#B83E7C', '#5B6660'];
 export const DEFAULT_REGIONS = [
-  { id: 'work', name: 'The Works', label: 'Work' },
-  { id: 'home', name: 'Homestead', label: 'Home' },
-  { id: 'health', name: 'Med Bay', label: 'Health' },
-  { id: 'people', name: 'Commons', label: 'People' },
-  { id: 'self', name: 'Workshop', label: 'Self' },
+  { id: 'work', name: 'The Works', label: 'Work', color: '#2F5FD0' },
+  { id: 'home', name: 'Homestead', label: 'Home', color: '#C2620A' },
+  { id: 'health', name: 'Med Bay', label: 'Health', color: '#1B6B44' },
+  { id: 'people', name: 'Commons', label: 'People', color: '#7A4FC2' },
+  { id: 'self', name: 'Workshop', label: 'Self', color: '#0F8C8C' },
 ];
 
 export function newState(now = new Date()) {

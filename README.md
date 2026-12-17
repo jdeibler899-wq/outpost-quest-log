@@ -1,4 +1,4 @@
-# Outpost quest log: web app v0.7
+# Outpost quest log: web app v0.8
 
 A retro terminal life organizer that runs your to-dos, reminders and calendar
 as a game. This is build step 1 of 3: web app now, then a native iPhone app
@@ -120,6 +120,15 @@ tests/rules.test.js    tests
 2. Optional "sort with Claude" button using your own API key, only when you press it.
 3. Native iPhone app with Apple Calendar and Reminders sync.
 4. Apple Watch: today's main quests, voice capture, happiness number.
+
+## v0.8: editable quick add, icons, places, region colors
+- Quick add chips (type, day/repeat, time, region, place) are buttons: tap one to change it in a small picker before adding. Changes stick while you keep typing.
+- Every task gets an original line icon (`js/icons.js`), picked from its title; override it in the edit sheet.
+- Places: "dinner at Olive Garden 7" or the Place field; tasks show a pin that opens Apple Maps. The .ics export writes LOCATION.
+- Region colors (Settings → Region names). Work is blue by default; red and six others to choose from.
+- Teaching and grading words (lesson, grade, essays, students, period 3…) file under work unless you change it.
+- Fix: renaming a region on one device could be undone by another device re-saving. Settings now merge by `settingsAt`.
+- Faster screen entrance, press ripples, and a bouncier check-off.
 
 ## v0.7: recurring tasks and long-term tracking
 - Any item can repeat: every day, weekdays, every week or every other week on chosen days, every N days/weeks/months/years, monthly, yearly, with an optional end date (Repeat in the add/edit sheet).

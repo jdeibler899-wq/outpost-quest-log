@@ -1,0 +1,24 @@
+/* Inbox card (email summary). Works in every skin; field skin gets the card look. */
+.ib{display:flex;flex-direction:column;gap:10px;container-type:inline-size}
+.ib-head{font-size:14px;line-height:1.45}
+.ib-sec{margin-top:6px}
+.ib-item{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding:10px 0;border-top:1px solid var(--c3,currentColor)}
+.ib-item.act .ib-subj{font-weight:600}
+.ib-txt{min-width:0;flex:1}
+.ib-from{font-size:12px;opacity:.75;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.ib-acct{font-size:10px;letter-spacing:.06em;padding:1px 6px;border-radius:999px;border:1px solid currentColor;opacity:.8}
+.ib-subj{font-size:15px;line-height:1.3;overflow-wrap:anywhere}
+.ib-sum{font-size:13px;opacity:.8;margin-top:2px;line-height:1.4}
+.ib-btns{display:flex;gap:6px;flex-shrink:0}
+.ib-btns .btn,.ib-bulk .btn{white-space:nowrap;min-height:34px;padding:4px 12px;font-size:13px;text-decoration:none;display:inline-flex;align-items:center}
+.ib-bulk{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 0 0;border-top:1px solid var(--c3,currentColor)}
+.ib-more,.ib-all{align-self:flex-start;min-height:34px;padding:4px 12px;font-size:13px}
+@container (max-width:440px){.ib-item{flex-direction:column;gap:8px}.ib-btns{align-self:stretch}.ib-btns .btn{flex:1;justify-content:center;min-height:32px}}
+
+:root[data-skin=field] .ib{background:var(--panel);border-radius:20px;box-shadow:var(--card)}
+:root[data-skin=field] .ib-item,:root[data-skin=field] .ib-bulk{border-top-color:var(--c4)}
+:root[data-skin=field] .ib-from,:root[data-skin=field] .ib-sum{color:var(--c2);opacity:1}
+:root[data-skin=field] .ib-acct{border:0;background:var(--acc-bg);color:var(--acc);font-family:var(--mono)}
+:root[data-skin=field] .ib-item.act{position:relative}
+:root[data-skin=field] .ib-item.act::before{content:"";position:absolute;left:-12px;top:14px;width:4px;height:18px;border-radius:2px;background:var(--lime)}
+:root[data-skin=field] .ib-btns .btn:first-child:not([data-ib]){background:var(--c);border-color:var(--c);color:#fff}

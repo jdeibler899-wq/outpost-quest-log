@@ -102,6 +102,9 @@ export function setFirebaseConfig(text) {
   return cfg;
 }
 
+// The shared Firebase handle ({sdk, auth, db}), or null where it can't run.
+export const firebaseHandle = () => firebase();
+
 async function firebase() {
   if (fb) return fb;
   if (window.claude?.use) return null;          // the claude.ai preview can't reach Firebase

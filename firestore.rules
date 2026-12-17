@@ -21,7 +21,7 @@ service cloud.firestore {
       allow get, delete: if key.size() >= 40;
       allow create, update: if key.size() >= 40
         && request.resource.data.keys().hasOnly(['v', 'at', 'view', 'ops', 'applied'])
-        && (!('ops' in request.resource.data) || request.resource.data.ops.size() <= 200);
+        && (!('ops' in request.resource.data) || (request.resource.data.ops is list && request.resource.data.ops.size() <= 200));
     }
   }
 }

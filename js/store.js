@@ -85,6 +85,54 @@ export const remoteName = () => remote?.name || null;
 const CFG_KEY = 'outpost-firebase-config';
 let fb = null;           // {sdk, auth, db}
 
+// ---------- Google sign-in that stays on this site (iPhone) ----------
+// Firebase's own redirect sign-in passes through outpost-ec43d.firebaseapp.com,
+// and Safari on iPhone (and the Home Screen app) walls off that site's storage,
+// so the sign-in flashes and comes back empty. Instead we send the person to
+// Google directly with this page as the return address, take the Google ID
+// token from the address bar, and hand it to Firebase.
+const PENDING_KEY = 'outpost-google-pending';
+const iOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+let signInNote = null;            // {ok} or {error} after coming back from Google
+export const signInResult = () => { const n = signInNote; signInNote = null; return n; };
+const landed = (() => {
+  const h = location.hash;
+  if (!/(^#|&)(id_token|error)=/.test(h)) return null;
+  const p = new URLSearchParams(h.slice(1));
+  history.replaceState(null, '', location.pathname + location.search + '#setup');
+  return { idToken: p.get('id_token'), state: p.get('state'), error: p.get('error') };
+})();
+const rand = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+function jwtPayload(t) {
+  try { return JSON.parse(decodeURIComponent(escape(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))))); } catch { return {}; }
+}
+function googleDirect(cfg) {
+  const state = rand(), nonce = rand();
+  localStorage.setItem(PENDING_KEY, JSON.stringify({ state, nonce, at: Date.now() }));
+  const u = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+  u.search = new URLSearchParams({
+    client_id: cfg.googleClientId, redirect_uri: location.origin + location.pathname,
+    response_type: 'id_token', scope: 'openid email profile', state, nonce, prompt: 'select_account',
+  });
+  location.assign(u.href);
+  return new Promise(() => {});   // the page is leaving
+}
+async function finishLanded(sdk, auth) {
+  if (!landed) return;
+  let pend = null;
+  try { pend = JSON.parse(localStorage.getItem(PENDING_KEY)); } catch {}
+  localStorage.removeItem(PENDING_KEY);
+  if (landed.error) { signInNote = { error: Object.assign(new Error(landed.error), { code: 'google/' + landed.error }) }; return; }
+  const claims = jwtPayload(landed.idToken || '');
+  if (!pend || pend.state !== landed.state || claims.nonce !== pend.nonce || Date.now() - pend.at > 15 * 60e3) {
+    signInNote = { error: Object.assign(new Error('Sign-in reply did not match this device'), { code: 'google/state' }) };
+    return;
+  }
+  try { await sdk.signInWithCredential(auth, sdk.GoogleAuthProvider.credential(landed.idToken)); signInNote = { ok: true }; }
+  catch (e) { console.warn(e); signInNote = { error: e }; }
+}
+
 export async function firebaseConfig() {
   try { const c = JSON.parse(localStorage.getItem(CFG_KEY) || 'null'); if (c?.apiKey) return c; } catch {}
   try { const m = await import('./firebase-config.js'); if (m.default?.apiKey) return m.default; } catch {}
@@ -105,7 +153,9 @@ export function setFirebaseConfig(text) {
 // The shared Firebase handle ({sdk, auth, db}), or null where it can't run.
 export const firebaseHandle = () => firebase();
 
-async function firebase() {
+let fbStarting = null;
+function firebase() { return fb ? Promise.resolve(fb) : (fbStarting ||= startFirebase().finally(() => { fbStarting = null; })); }
+async function startFirebase() {
   if (fb) return fb;
   if (window.claude?.use) return null;          // the claude.ai preview can't reach Firebase
   const cfg = await firebaseConfig();
@@ -115,6 +165,7 @@ async function firebase() {
   const auth = sdk.getAuth(app);
   await sdk.setPersistence(auth, sdk.browserLocalPersistence);
   try { await sdk.getRedirectResult(auth); } catch (e) { console.warn(e); }
+  await finishLanded(sdk, auth);
   const db = sdk.initializeFirestore(app, { localCache: sdk.persistentLocalCache() });
   fb = { sdk, auth, db };
   return fb;
@@ -130,9 +181,10 @@ export async function syncUser() {
 export async function signIn(kind = 'google') {
   const f = await firebase();
   if (!f) throw new Error('Firebase is not set up');
+  const cfg = { ...(await import('./firebase-config.js').then(m => m.default, () => ({}))), ...(await firebaseConfig()) };
+  if (kind === 'google' && cfg?.googleClientId && (iOS() || standalone())) return googleDirect(cfg);
   const provider = kind === 'apple' ? new f.sdk.OAuthProvider('apple.com') : new f.sdk.GoogleAuthProvider();
-  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-  if (standalone) return f.sdk.signInWithRedirect(f.auth, provider);
+  if (standalone()) return f.sdk.signInWithRedirect(f.auth, provider);
   try { await f.sdk.signInWithPopup(f.auth, provider); }
   catch (e) { if (/popup/.test(e.code || '')) return f.sdk.signInWithRedirect(f.auth, provider); throw e; }
 }

@@ -6,7 +6,7 @@ import { mapsUrl, attachPlaceBox } from './places.js';
 import * as notify from './notify.js';
 import { smoothTyping } from './type.js';
 import { describe as repeatText, track, grid, cleanRule, occursOn } from './repeat.js';
-import { loadLocal, save, adopt, connectRemote, remoteName, syncUser, signIn, signOutSync, firebaseConfig, setFirebaseConfig, syncError, firebaseHandle } from './store.js';
+import { loadLocal, save, adopt, connectRemote, remoteName, syncUser, signIn, signOutSync, firebaseConfig, setFirebaseConfig, syncError, firebaseHandle, signInResult } from './store.js';
 import { mountInbox, inboxKeyFromHash } from './inbox.js';
 import { mountClaude, newKey } from './claude.js';
 import { toICS, fromICS } from './ics.js';
@@ -1228,7 +1228,12 @@ function startSync() {
     render();
   }).then(ok => { if (ok) render(); return ok; });
 }
-startSync();
+startSync().then(ok => {
+  const n = signInResult();
+  if (!n) return;
+  if (n.error) signInHelp(n.error);
+  else { syncInfo = null; renderSetup(); toast(ok ? 'Signed in. Sync is on' : 'Signed in'); }
+});
 
 // ---------- sync settings ----------
 const SIGNIN_HELP = {
@@ -1240,6 +1245,9 @@ const SIGNIN_HELP = {
   'auth/cancelled-popup-request': 'Another sign-in window was already open. Try again.',
   'auth/network-request-failed': 'Couldn’t reach Google. Check the connection, or turn off a blocker for this site, and try again.',
   'auth/internal-error': 'Google returned an internal error. Reload and try again.',
+  'google/access_denied': 'Sign-in was cancelled on the Google page. Try again.',
+  'google/state': 'The answer from Google didn’t match this device (it may have opened in a different browser). Tap Sign in with Google again from here.',
+  'auth/invalid-credential': 'Firebase didn’t accept the Google sign-in. Reload and try again.',
   'not-found': 'Signed in, but there’s no database yet. In Firebase: Build → Firestore Database → Create database, then publish the rules.',
   'failed-precondition': 'Signed in, but the database isn’t ready. In Firebase: Build → Firestore Database → Create database, then publish the rules.',
   'permission-denied': 'Signed in, but the database refused access. In Firebase: Firestore Database → Rules → paste firestore.rules → Publish.',

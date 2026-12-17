@@ -185,3 +185,11 @@ tests/rules.test.js    tests
 - **Swipe right** on a quest (touch) to complete it.
 - Progress ring for today's main quests; sheets slide up from the bottom on phones.
 - Keys: 1–5 screens, N new, / quick add, Ctrl+Enter sort, Ctrl/Cmd+Z undo.
+
+## v0.11: layout rearrange
+- Happiness and threat are small badges beside the rank on Today.
+- Inbox has its own spot (left column on desktop, below the quests on phones).
+- Quick capture: Attach files (kept on the device that added them) and a "More options" panel (type, region, date, time, alert, place, link buttons).
+- Calendar import/export moved to Settings → Calendar.
+- Settings is a menu of sections.
+- Quests can carry link buttons (`item.links = [{label, url}]`), shown on the right of the quest. Files: `item.files` metadata, bytes in IndexedDB (js/links.js).

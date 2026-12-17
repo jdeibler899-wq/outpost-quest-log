@@ -1,0 +1,86 @@
+/* v0.11 layout: header badges, inbox area, capture options, quest links, settings menus. */
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* Today header: rank, then tiny happiness and threat badges, then the level line. */
+.hd-r{display:flex;flex-direction:column;align-items:flex-end;font-size:13px;color:var(--c2);min-width:0}
+.hd-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.hd-line .rank{margin:0}
+.mini{display:inline-flex;align-items:center;gap:4px;font:600 12px/1 var(--mono,monospace);color:var(--c);border:1px solid var(--c3);border-radius:999px;padding:3px 8px 3px 6px;white-space:nowrap}
+.mini svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.mini.hap.low{color:var(--warn,var(--c));border-color:var(--warn,var(--c))}
+.mini.thr.alarm{color:var(--warn,var(--c));border-color:var(--warn,var(--c));background:color-mix(in srgb,var(--warn,var(--c)) 10%,transparent)}
+:root[data-skin=field] .mini{background:var(--panel);border-color:transparent;box-shadow:var(--card)}
+:root[data-skin=field] .mini.thr.alarm{background:color-mix(in srgb,var(--warn) 12%,var(--panel));box-shadow:0 0 0 1.5px var(--warn)}
+#stat-level{margin-top:5px}
+
+/* Inbox gets its own spot (last column on desktop, below the quests on phones) */
+.inbox-area{order:8}
+.inbox-area:empty{display:none}
+@media(min-width:960px){.inbox-area{order:0}}
+
+/* Capture: attachments and options */
+.cap-files{display:flex;flex-wrap:wrap;gap:6px}
+.fchip{display:inline-flex;align-items:center;border:1px solid var(--c3);border-radius:999px;overflow:hidden;font-size:13px;max-width:100%}
+.fchip button{all:unset;cursor:pointer;padding:5px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px}
+.fchip button:last-child{padding:5px 10px 5px 4px;color:var(--c2)}
+.fchip button:focus-visible{outline:2px solid var(--c);outline-offset:-2px}
+.fchip i{font-style:normal;color:var(--c2);font-size:11px;margin-left:4px}
+:root[data-skin=field] .fchip{background:var(--panel);border-color:transparent;box-shadow:var(--card)}
+.filelist{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.attach{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+.attach svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.cap-opts summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px}
+.cap-opts summary::-webkit-details-marker{display:none}
+.cap-opts summary::before{content:"▸";display:inline-block;transition:transform .15s}
+.cap-opts[open] summary::before{transform:rotate(90deg)}
+.cap-opts .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cap-opts .f{display:flex;flex-direction:column;gap:4px}
+.chips-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.btn.sm{min-height:32px;padding:4px 12px;font-size:13px}
+
+/* Quest link buttons: right side of the quest box */
+.qlinks{display:flex;gap:6px;flex:none;flex-wrap:wrap;justify-content:flex-end;max-width:46%}
+.qlink{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--c3);border-radius:999px;padding:5px 10px;font:600 12px/1 var(--sans,inherit);color:var(--c);text-decoration:none;white-space:nowrap;min-height:30px}
+.qlink svg{width:11px;height:11px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;opacity:.7}
+.qlink:hover,.qlink:focus-visible{border-color:var(--c);background:color-mix(in srgb,var(--c) 10%,transparent)}
+.qlink.k-claude{color:#B4501F;border-color:color-mix(in srgb,#B4501F 45%,transparent)}
+.qlink.k-notion{color:var(--c)}
+:root[data-skin=field] .qlink{background:var(--bg);border-color:var(--c4)}
+:root[data-skin=field] .qlink:hover{border-color:var(--acc)}
+@media(max-width:520px){.item:has(.qlinks){flex-wrap:wrap}.qlinks{max-width:100%;order:9;width:100%;justify-content:flex-start;padding-left:44px}}
+
+/* Settings: a menu of sections */
+.sec{display:none}
+.sec.on{display:flex;flex-direction:column;gap:12px}
+.sh{display:none;margin:0;font-size:22px}
+.smenu{display:flex;flex-direction:column;gap:8px}
+.sm-i{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:14px 16px;border:1px solid var(--c3);color:var(--c)}
+.sm-i b{display:block;font-weight:600;font-size:15px}
+.sm-i small{display:block;color:var(--c2);font-size:12px;margin-top:2px}
+.sm-i i{font-style:normal;color:var(--c2);font-size:20px}
+.sm-i:focus-visible{outline:2px solid var(--c);outline-offset:2px}
+.sm-i.on{border-color:var(--c);background:color-mix(in srgb,var(--c) 8%,transparent)}
+:root[data-skin=field] .sm-i{background:var(--panel);border-color:transparent;border-radius:16px;box-shadow:var(--card)}
+:root[data-skin=field] .sm-i.on{box-shadow:0 0 0 2px var(--acc),var(--card);background:var(--panel)}
+.sback{align-self:flex-start;margin-bottom:4px}
+.c-setup:not(.open) .spanel{display:none}
+.c-setup.open .smenu{display:none}
+.spanel{display:flex;flex-direction:column;gap:12px}
+@media(min-width:960px){
+  .c-setup{display:grid;grid-template-columns:280px minmax(0,680px);gap:28px;align-items:start}
+  .c-setup:not(.open) .spanel,.c-setup.open .smenu{display:flex}
+  .sback{display:none}
+  .sh{display:block}
+  .smenu{position:sticky;top:110px}
+}
+
+/* Roomier columns now that the cards moved to the header */
+.when{max-width:6em}
+@media(min-width:960px){.c-stat{grid-template-columns:minmax(0,.85fr) minmax(0,1.3fr) minmax(0,1.1fr)}}
+@media(max-width:959px){
+  .hd-r{width:100%;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:6px 10px}
+  .hd-r .bar{margin:0!important}
+  #stat-level{margin-top:0}
+  .hd-r #stat-scrip{margin:0!important}
+}
+@media(min-width:960px){.c-cal>:last-child{grid-column:1/-1}}

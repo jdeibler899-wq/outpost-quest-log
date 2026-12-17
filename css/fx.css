@@ -97,3 +97,55 @@ body.on #app{animation:glowpulse 5s ease-in-out infinite}
   #boot{display:none}
   .float,.spark{display:none}
 }
+
+/* ---------- v0.5: modern feel ---------- */
+/* quick add */
+.qa{display:flex;flex-direction:column;gap:8px}
+.qa-in{display:flex;align-items:center;gap:10px;border:1px solid var(--c);padding:4px 4px 4px 14px;background:color-mix(in srgb,var(--c) 5%,var(--bg));transition:box-shadow .2s}
+.qa-in:focus-within{box-shadow:0 0 0 3px color-mix(in srgb,var(--c) 22%,transparent)}
+.qa-in span{font:700 20px var(--head);color:var(--c)}
+.qa-in input{flex:1;border:0;background:transparent;padding:10px 0;font-size:16px;outline:none}
+.qa-in .btn{min-height:40px}
+.qa-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-height:0}
+.qa-chips:empty{display:none}
+.chip.ghost{border-color:var(--c3);color:var(--c2)}
+.qa-chips .sep{color:var(--c3);margin:0 2px}
+.qa-chips .chip{animation:rise .25s ease-out both}
+
+/* undo toast */
+#toast{display:flex;align-items:center;gap:14px;transform:translate(-50%,12px);transition:opacity .2s,transform .25s cubic-bezier(.2,.8,.2,1)}
+#toast.on{transform:translate(-50%,0)}
+#toast.act{pointer-events:auto;padding-right:6px}
+#toast .undo{border:1px solid var(--bg);background:transparent;color:var(--bg);font:700 13px var(--mono);letter-spacing:1px;padding:6px 10px;min-height:32px;cursor:pointer}
+#toast .undo:hover{background:var(--bg);color:var(--c)}
+
+/* progress ring */
+.ring{position:relative;width:52px;height:52px;flex:none}
+.ring svg{width:52px;height:52px;transform:rotate(-90deg)}
+.ring circle{fill:none;stroke-width:4}
+.ring .bg{stroke:var(--c4)}
+.ring .fg{stroke:var(--c);stroke-dasharray:113.1;transition:stroke-dashoffset .8s cubic-bezier(.2,.8,.2,1);filter:drop-shadow(0 0 3px color-mix(in srgb,var(--c) 60%,transparent))}
+.ring b{position:absolute;inset:0;display:grid;place-items:center;font:700 13px var(--head)}
+
+/* tactile controls */
+.btn,.chk,.pill,.theme,.day,.perk{transition:transform .12s,border-color .15s,background .15s,box-shadow .15s}
+.btn:active,.chk:active,.pill:active,.day:active,.perk:active{transform:scale(.96)}
+.item{transition:transform .2s cubic-bezier(.2,.8,.2,1),border-color .15s,background .2s;touch-action:pan-y}
+.item.arm{border-color:var(--c);background:color-mix(in srgb,var(--c) 16%,transparent)}
+@media(hover:hover){.item:hover{transform:translateX(3px)}}
+.flash{animation:flashin .5s ease-out}
+@keyframes flashin{from{background:color-mix(in srgb,var(--c) 30%,var(--bg))}}
+.detect:empty{display:none}
+.detect{color:var(--c);margin-top:-4px}
+
+/* sheets slide up on phones, scale in on desktop */
+dialog[open]{animation:sheetin .28s cubic-bezier(.2,.8,.2,1)}
+dialog[open]::backdrop{animation:fadein .2s ease-out}
+@keyframes sheetin{from{opacity:0;transform:translateY(10px) scale(.98)}}
+@keyframes fadein{from{opacity:0}}
+@media(max-width:600px){
+  dialog{margin:auto 0 0;width:100%;max-width:100%;border-width:1px 0 0;max-height:88vh;padding-bottom:env(safe-area-inset-bottom)}
+  dialog[open]{animation:sheetup .3s cubic-bezier(.2,.8,.2,1)}
+  dialog form::before{content:"";display:block;width:44px;height:4px;background:var(--c3);margin:-6px auto 4px}
+  @keyframes sheetup{from{transform:translateY(100%)}}
+}

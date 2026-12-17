@@ -91,10 +91,7 @@ export function parseChunk(raw, now = new Date()) {
     let diff = (target - now.getDay() + 7) % 7;
     if (m[1] && m[1].trim() === 'next' && diff === 0) diff = 7;
     date = addDays(today, diff);
-    // A bare number right after the weekday is a time: "by fri 5"
-    const after = low.slice(m.index + m[0].length).match(/^\s+(\d{1,2})(?::(\d{2}))?(?!\s*(?:st|nd|rd|th|\/|\d|am|pm|a\b|p\b))\b/);
-    if (after) { time = guessHour(after[1], after[2]); cut.push(m[0] + after[0]); }
-    else cut.push(m[0]);
+    cut.push(m[0]);
   } else if ((m = low.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/))) {
     const y = m[3] ? (m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3])) : now.getFullYear();
     let d = new Date(y, Number(m[1]) - 1, Number(m[2]));
@@ -108,6 +105,23 @@ export function parseChunk(raw, now = new Date()) {
     let d = new Date(now.getFullYear(), mi, Number(dayNum));
     if (dayKey(d) < today) d = new Date(now.getFullYear() + 1, mi, Number(dayNum));
     date = dayKey(d); cut.push(m[0]);
+  }
+
+  // A bare number right next to a date word is a time: "by fri 5",
+  // "today 7", "7:30 tomorrow", "dinner 7 tonight".
+  if (date && m && m.index != null) {
+    const dw = m[0], at = m.index;
+    const after = low.slice(at + dw.length).match(/^\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?(?![:\d]|\s*(?:st|nd|rd|th|\/|am|pm|a\.?m|p\.?m|a\b|p\b|days?|weeks?|min|hours?))\b/);
+    const before = low.slice(0, at).match(/(?:\bat\s+)?\b(\d{1,2})(?::(\d{2}))?\s+$/);
+    const hit = after || before;
+    if (hit && Number(hit[1]) <= 23) {
+      time = Number(hit[1]) > 12 ? to24(hit[1], hit[2]) : guessHour(hit[1], hit[2]);
+      if (guessedTime) { guessedTime = false; }
+      if (/tonight|evening/.test(dw) && Number(hit[1]) < 12) time = to24(hit[1], hit[2], 'pm');
+      const i = cut.indexOf(dw);
+      cut[i] = after ? dw + after[0] : before[0] + dw;
+      if (Number(hit[1]) >= 1 && Number(hit[1]) <= 11 && !hit[2]) flags.push(`Read ${hit[1]}${hit[2] ? ':' + hit[2] : ''} as ${fmt12(time)}. Change it?`);
+    }
   }
 
   // ---- times ----
@@ -165,7 +179,6 @@ export function parseChunk(raw, now = new Date()) {
   for (const [id, re] of REGION_RULES) if (re.test(low)) { region = id; break; }
   if (!region) {
     region = type === 'review' ? null : 'self';
-    if (type !== 'review') flags.push('Region was a guess.');
   }
 
   // ---- title ----
@@ -184,7 +197,7 @@ export function parseChunk(raw, now = new Date()) {
     .replace(/!+$/, '');
   title = title.replace(/\s+(by|due|before|on|at)$/i, '').trim();
   if (!title) title = text;
-  title = title[0].toUpperCase() + title.slice(1);
+  if (title) title = title[0].toUpperCase() + title.slice(1);
 
   return { title, type, region, date, time, flags, raw };
 }

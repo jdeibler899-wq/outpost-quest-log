@@ -1,4 +1,4 @@
-# Outpost quest log: web app v0.4
+# Outpost quest log: web app v0.5
 
 A retro terminal life organizer that runs your to-dos, reminders and calendar
 as a game. This is build step 1 of 3: web app now, then a native iPhone app
@@ -120,3 +120,11 @@ tests/rules.test.js    tests
 2. Optional "sort with Claude" button using your own API key, only when you press it.
 3. Native iPhone app with Apple Calendar and Reminders sync.
 4. Apple Watch: today's main quests, voice capture, happiness number.
+
+## v0.5: undo and type-and-go
+- **Undo**: every complete, delete, edit and add shows a toast with an UNDO button for 5 seconds. Ctrl/Cmd+Z also undoes.
+- **Quick add** on Today: type "dinner with sam today 7" and press Enter. Bare numbers next to a date word become times (7 → 7 PM for evening-ish hours 1–11, "tomorrow 7:30", "by fri 5").
+- **Live fill**: in the add sheet, typing the title fills in date, time, type and region (shown as DETECTED); the date words are stripped from the title on save. Capture sorts live as you type.
+- **Swipe right** on a quest (touch) to complete it.
+- Progress ring for today's main quests; sheets slide up from the bottom on phones.
+- Keys: 1–5 screens, N new, / quick add, Ctrl+Enter sort, Ctrl/Cmd+Z undo.

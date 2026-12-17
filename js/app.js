@@ -1,5 +1,5 @@
 import { dayKey, addDays, fromKey, weekStart, fmtDay, fmtTime, fmtHour, dowName, MONTHS_LONG, gameDay } from './dates.js';
-import { sortInput } from './parser.js';
+import { sortInput, parseChunk } from './parser.js';
 import { RULES, TYPES, newState, levelInfo, missCost, complete, habitCheck, fortify, rollover, weekReport, weekSummaryText, today, isOverdue, pickBonus, DEFAULT_REGIONS } from './game.js';
 import { loadLocal, save, adopt, connectRemote, remoteName, syncUser, signIn, signOutSync, firebaseConfig, setFirebaseConfig, syncError } from './store.js';
 import { toICS, fromICS } from './ics.js';
@@ -30,11 +30,35 @@ const tday = () => today(state, now());
 const byTime = (a, b) => (a.time || '00:00').localeCompare(b.time || '00:00');
 const CHECK = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 7.5l3.2 3L12 3.5"/></svg>';
 
-function commit(msg) {
+// Undo: every commit remembers the state before it.
+const undoStack = [];
+let committed = null;          // JSON of the state after the last commit
+function commit(msg, { undoable = true } = {}) {
+  if (undoable && committed) { undoStack.push(committed); if (undoStack.length > 30) undoStack.shift(); }
   save(state);
+  committed = JSON.stringify(state);
   render();
-  if (msg) toast(msg);
+  if (msg) toast(msg, undoable && undoStack.length ? undo : null);
   celebrate();
+}
+function undo() {
+  const prev = undoStack.pop();
+  if (!prev) { toast('Nothing to undo'); return; }
+  const back = JSON.parse(prev), t = Date.now();
+  // Anything the undo brings back or changes counts as a fresh edit, so sync keeps it.
+  const cur = new Map([...state.items, ...state.habits].map(r => [r.id, JSON.stringify(r)]));
+  for (const r of [...back.items, ...back.habits]) {
+    if (cur.get(r.id) !== JSON.stringify(r)) { r.updated = t; delete back.deleted?.[r.id]; }
+  }
+  back.deleted = { ...state.deleted, ...back.deleted };
+  for (const r of [...back.items, ...back.habits]) if (back.deleted[r.id] && r.updated === t) delete back.deleted[r.id];
+  state = back;
+  save(state);
+  committed = JSON.stringify(state);
+  sfx('undo');
+  render();
+  toast('Undone');
+  seen = marks();
 }
 
 // Watch for big moments: level up, perk earned, raid.
@@ -57,10 +81,13 @@ function celebrate() {
 
 // ---------- feedback ----------
 let toastTimer;
-function toast(msg) {
+function toast(msg, onUndo = null) {
   const t = $('toast');
-  t.textContent = msg; t.classList.add('on');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 2200);
+  t.innerHTML = `<span>${esc(msg)}</span>${onUndo ? '<button type="button" class="undo">UNDO</button>' : ''}`;
+  t.classList.toggle('act', !!onUndo);
+  if (onUndo) t.querySelector('.undo').onclick = () => { t.classList.remove('on'); onUndo(); };
+  t.classList.add('on');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), onUndo ? 5000 : 2200);
 }
 function blip(up = true) {
   if (state.settings.haptics) buzz(up ? 18 : [10, 40, 10]);
@@ -112,6 +139,9 @@ function renderStat() {
   const mains = state.items.filter(i => i.type === 'main' && ((!i.done && i.date && i.date <= day) || i.doneDay === day && i.date && i.date <= day)).sort(byTime);
   const done = mains.filter(i => i.done).length;
   $('main-head').textContent = `Main quests · ${done} of ${mains.length} done`;
+  const pct = mains.length ? done / mains.length : 0;
+  $('ring').innerHTML = `<svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="18" class="bg"/><circle cx="22" cy="22" r="18" class="fg" style="stroke-dashoffset:${(113.1 * (1 - pct)).toFixed(1)}"/></svg><b>${mains.length ? Math.round(pct * 100) + '%' : '—'}</b>`;
+  $('ring').title = `${done} of ${mains.length} main quests done today`;
   const next = state.items.filter(i => i.type === 'main' && !i.done && i.date > day).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))[0];
   $('main-list').innerHTML = (mains.length ? mains.map(i => itemRow(i)).join('') : empty('No main quests due today.')) +
     (next ? `<div class="meta">NEXT UP: ${esc(next.title)} · ${esc(fmtDay(next.date))}</div>` : '');
@@ -145,6 +175,27 @@ function renderStat() {
       </button>
       <button type="button" class="btn" data-act="habit-edit" style="min-height:28px;padding:2px 8px;margin-top:6px;font-size:11px">EDIT</button></div>`;
   }).join('') : `<div class="empty" style="grid-column:1/-1">Make a habit into a perk: do it on ${RULES.perkDays} days to earn it.</div>`;
+}
+
+// ---------- quick add (Today) ----------
+function quickPreview() {
+  const v = $('qa').value.trim(), out = $('qa-chips');
+  if (!v) { out.innerHTML = ''; return; }
+  const items = sortInput(v, now());
+  out.innerHTML = items.map(p => `<span class="chip ${p.type === 'main' ? 'main' : ''}">${esc(TYPES[p.type])}</span>` +
+    [p.date && fmtDay(p.date), p.time && fmtTime(p.time), p.region && regionName(p.region)].filter(Boolean).map(x => `<span class="chip ghost">${esc(x)}</span>`).join('')).join('<span class="sep">+</span>');
+}
+function quickAdd() {
+  const v = $('qa').value.trim();
+  if (!v) return;
+  const items = sortInput(v, now());
+  for (const d of items) state.items.push({ id: uid(), title: d.title, type: d.type, region: d.region, date: d.date, time: d.time, notes: '', done: false, created: Date.now() });
+  $('qa').value = ''; quickPreview();
+  pickBonus(state, tday());
+  blip();
+  const r = $('qa').getBoundingClientRect();
+  burst(r.left + r.width / 2, r.top, items.length > 1 ? `${items.length} FILED` : 'FILED');
+  commit(items.length === 1 ? `Filed: ${items[0].title}` : `${items.length} items filed`);
 }
 
 // ---------- ADD ----------
@@ -343,8 +394,32 @@ function editSheet(it, { isNew = false, isDraft = false } = {}, onSave, onDelete
     <div class="btns"><button class="btn pri wide" value="save">SAVE</button>${onDelete ? '<button class="btn" value="delete" formnovalidate>DELETE</button>' : ''}<button class="btn" value="cancel" formnovalidate>CANCEL</button></div>`,
   (v, d) => {
     if (v === 'delete') { onDelete(); return; }
-    onSave({ title: d.title.trim() || it.title, type: d.type, region: d.region || null, date: d.date || null, time: d.time || null, notes: d.notes.trim() });
+    // If the title still holds the date/time words we filled in, drop them from it.
+    let title = d.title.trim() || it.title;
+    const p = parseChunk(title, now());
+    if ((p.date || p.time) && (p.date || null) === (d.date || null) && (!p.time || p.time === d.time)) title = p.title;
+    onSave({ title, type: d.type, region: d.region || null, date: d.date || null, time: d.time || null, notes: d.notes.trim() });
   });
+  liveFill(isNew);
+}
+
+// Fill date, time (and for new items type and region) as you type the title.
+function liveFill(isNew) {
+  const title = $('e-title'), touched = new Set();
+  for (const id of ['e-type', 'e-region', 'e-date', 'e-time']) $(id).addEventListener('input', () => touched.add(id));
+  const hint = document.createElement('div');
+  hint.className = 'meta detect';
+  title.closest('label').after(hint);
+  const run = () => {
+    const p = parseChunk(title.value || '', now());
+    const set = (id, v) => { if (!touched.has(id) && v != null && $(id).value !== v) { $(id).value = v; $(id).classList.add('flash'); setTimeout(() => $(id).classList.remove('flash'), 500); } };
+    if (p.date) set('e-date', p.date);
+    if (p.time) set('e-time', p.time);
+    if (isNew && p.type !== 'review') { set('e-type', p.type); if (p.region) set('e-region', p.region); }
+    hint.textContent = p.date || p.time ? `DETECTED: ${[p.date && fmtDay(p.date), p.time && fmtTime(p.time), isNew && p.type !== 'review' && TYPES[p.type]].filter(Boolean).join(' · ')}` : '';
+  };
+  title.addEventListener('input', run);
+  if (isNew) run();
 }
 
 function habitSheet(h) {
@@ -435,11 +510,11 @@ document.addEventListener('click', e => {
       break;
     case 'draft-edit': {
       const i = +btn.closest('[data-draft]').dataset.draft, d = drafts[i];
-      editSheet(d, { isDraft: true }, patch => { Object.assign(d, patch, { flags: [] }); renderAdd(); });
+      editSheet(d, { isDraft: true }, patch => { Object.assign(d, patch, { flags: [] }); draftsTouched = true; renderAdd(); });
       break;
     }
     case 'draft-drop':
-      drafts.splice(+btn.closest('[data-draft]').dataset.draft, 1); renderAdd();
+      drafts.splice(+btn.closest('[data-draft]').dataset.draft, 1); draftsTouched = true; renderAdd();
       break;
     case 'pick':
       ui.calSel = btn.dataset.day; renderCal();
@@ -450,6 +525,36 @@ document.addEventListener('click', e => {
   }
 });
 
+$('qa').addEventListener('input', quickPreview);
+$('qa').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); quickAdd(); } });
+$('qa-go').onclick = quickAdd;
+
+// Swipe a row right to complete it (phones and trackpads).
+{
+  let row = null, x0 = 0, y0 = 0, dx = 0, swiping = false;
+  document.addEventListener('pointerdown', e => {
+    const r = e.target.closest('.list .item[data-id]');
+    if (!r || e.button !== 0 || e.pointerType === 'mouse') return;
+    row = r; x0 = e.clientX; y0 = e.clientY; dx = 0; swiping = false;
+  });
+  document.addEventListener('pointermove', e => {
+    if (!row) return;
+    dx = e.clientX - x0;
+    if (!swiping && Math.abs(e.clientY - y0) > 12) { row = null; return; }
+    if (!swiping && dx > 14) swiping = true;
+    if (swiping) { row.style.transform = `translateX(${Math.max(0, Math.min(dx, 140))}px)`; row.classList.toggle('arm', dx > 90); }
+  });
+  const end = () => {
+    if (!row) return;
+    const r = row; row = null;
+    r.style.transform = ''; r.classList.remove('arm');
+    if (swiping && dx > 90) { r.querySelector('[data-act=done]')?.click(); }
+    if (swiping) { const block = ev => { ev.stopPropagation(); ev.preventDefault(); }; document.addEventListener('click', block, { capture: true, once: true }); setTimeout(() => document.removeEventListener('click', block, { capture: true }), 300); }
+  };
+  document.addEventListener('pointerup', end);
+  document.addEventListener('pointercancel', () => { if (row) { row.style.transform = ''; row.classList.remove('arm'); row = null; } });
+}
+
 $('fortify').onclick = () => { if (fortify(state, now())) { blip(); commit(`Threat -${RULES.fortifyAmount}`); } };
 $('new-perk').onclick = () => habitSheet(null);
 
@@ -459,9 +564,23 @@ $('sort').onclick = () => {
   drafts = sortInput(text, now());
   renderAdd();
 };
+let liveTimer, draftsTouched = false;
+$('cap-text').addEventListener('input', () => {
+  clearTimeout(liveTimer);
+  liveTimer = setTimeout(() => {
+    if (draftsTouched && drafts.length) return;
+    const text = $('cap-text').value.trim();
+    drafts = text ? sortInput(text, now()) : [];
+    draftsTouched = false;
+    renderAdd();
+  }, 280);
+});
 $('cap-text').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $('sort').click(); } });
 // Desktop keyboard: 1–5 switch screens, N jumps to quick capture.
 document.addEventListener('keydown', e => {
+  const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !typing && !sheet.open) { e.preventDefault(); undo(); return; }
+  if (e.key === '/' && !typing && !sheet.open) { e.preventDefault(); location.hash = 'stat'; setTimeout(() => $('qa').focus(), 50); return; }
   if (e.ctrlKey || e.metaKey || e.altKey || sheet.open || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return;
   const i = '12345'.indexOf(e.key);
   if (i >= 0) location.hash = TABS[i];
@@ -470,7 +589,7 @@ document.addEventListener('keydown', e => {
 $('confirm-all').onclick = () => {
   const n = drafts.length;
   for (const d of drafts) state.items.push({ id: uid(), title: d.title, type: d.type, region: d.region, date: d.date, time: d.time, notes: d.notes || '', done: false, created: Date.now() });
-  drafts = []; $('cap-text').value = '';
+  drafts = []; draftsTouched = false; $('cap-text').value = '';
   pickBonus(state, tday());
   blip(); commit(`${n} item${n === 1 ? '' : 's'} filed`);
 };
@@ -612,7 +731,7 @@ save(state);
   const lv = levelInfo(state.stats.xp), d = tday();
   const due = state.items.filter(i => i.type === 'main' && !i.done && i.date && i.date <= d).length;
   boot([
-    'OUTPOST OS v0.4  ·  PERSONAL TERMINAL',
+    'OUTPOST OS v0.5  ·  PERSONAL TERMINAL',
     '(C) 2026 OUTPOST COUNCIL. NO WARRANTY. MAYBE SOME.',
     '',
     `> MEMORY CHECK ............ OK`,
@@ -626,9 +745,10 @@ save(state);
   ], () => { bootEvents.forEach((m, i) => setTimeout(() => toast(m), 300 + i * 2400)); celebrate(); });
 }
 route();
+committed = JSON.stringify(state);
 setInterval(() => {
   const ev = rollover(state, now());
-  if (ev.length || state.lastDay) { save(state); render(); }
+  if (ev.length || state.lastDay) { save(state); committed = JSON.stringify(state); render(); }
   ev.forEach(m => toast(m));
   if (ev.length) celebrate();
 }, 60000);
@@ -641,6 +761,7 @@ function startSync() {
     state = r;
     const ev = rollover(state, now());
     if (ev.length) save(state); else adopt(state);
+    committed = JSON.stringify(state);
     render();
   }).then(ok => { if (ok) render(); return ok; });
 }

@@ -80,3 +80,21 @@ test('ics round trip', () => {
   assert.deepEqual([back[0].title, back[0].date, back[0].time], ['Dentist, checkup', '2026-12-24', '15:00']);
   assert.deepEqual([back[1].date, back[1].time], ['2026-12-25', null]);
 });
+
+test('bare numbers next to date words become times', () => {
+  const one = s => sortInput(s, THU)[0];
+  let r = one('dinner with sam today 7');
+  assert.deepEqual([r.title, r.date, r.time], ['Dinner with sam', '2026-12-17', '19:00']);
+  r = one('call mom tomorrow 7:30');
+  assert.deepEqual([r.title, r.date, r.time], ['Call mom', '2026-12-18', '19:30']);
+  r = one('gym 7 tomorrow');
+  assert.deepEqual([r.title, r.time], ['Gym', '19:00']);
+  r = one('movie tonight 9');
+  assert.deepEqual([r.date, r.time], ['2026-12-17', '21:00']);
+  r = one('standup tomorrow 9');
+  assert.equal(r.time, '09:00');
+  r = one('send report by fri 5');
+  assert.deepEqual([r.title, r.time], ['Send report', '17:00']);
+  r = one('trip in 3 days');
+  assert.equal(r.date, '2026-12-20');
+});

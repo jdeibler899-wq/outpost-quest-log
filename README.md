@@ -1,4 +1,4 @@
-# Outpost quest log: web app v0.5
+# Outpost quest log: web app v0.6
 
 A retro terminal life organizer that runs your to-dos, reminders and calendar
 as a game. This is build step 1 of 3: web app now, then a native iPhone app
@@ -120,6 +120,11 @@ tests/rules.test.js    tests
 2. Optional "sort with Claude" button using your own API key, only when you press it.
 3. Native iPhone app with Apple Calendar and Reminders sync.
 4. Apple Watch: today's main quests, voice capture, happiness number.
+
+## v0.6: Field manual look
+- New default look: light, warm paper background, white rounded cards, Space Grotesk headings, Inter text, IBM Plex Mono labels, dark ink buttons with a lime accent. Styles live in `css/field.css`, all scoped to `data-skin=field`.
+- The five terminal skins are still in Settings → Look and keep their all-caps voice (UI text is written in sentence case; the retro skins upper-case it in CSS).
+- Existing saves switch to the new look once (`settings.look6`); pick a terminal skin again any time.
 
 ## v0.5: undo and type-and-go
 - **Undo**: every complete, delete, edit and add shows a toast with an UNDO button for 5 seconds. Ctrl/Cmd+Z also undoes.

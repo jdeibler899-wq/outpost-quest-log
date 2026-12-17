@@ -29,7 +29,7 @@ export const RULES = {
 };
 
 export const TYPES = {
-  main: 'MAIN QUEST', side: 'SIDE QUEST', event: 'EVENT', reminder: 'REMINDER', review: 'NEEDS REVIEW',
+  main: 'Main quest', side: 'Side quest', event: 'Event', reminder: 'Reminder', review: 'Needs review',
 };
 
 export const DEFAULT_REGIONS = [
@@ -52,7 +52,7 @@ export function newState(now = new Date()) {
     bonus: null,          // {day, itemId, accepted}
     lastDay: day,
     settings: {
-      theme: 'green', scanlines: false, glow: 'low', haptics: true, sound: false,
+      theme: 'field', scanlines: false, glow: 'low', haptics: true, sound: false,
       dayEnd: 4, regions: DEFAULT_REGIONS.map(r => ({ ...r })), name: '',
     },
   };

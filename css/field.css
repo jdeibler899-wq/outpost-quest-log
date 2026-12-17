@@ -1,0 +1,223 @@
+/* Field manual: the light, modern default look (v0.6).
+   Everything is scoped to data-skin=field so the terminal skins stay as they were. */
+:root[data-skin=field]{
+  --c:#16201A; --bg:#F2F0E9; --panel:#FFFFFF;
+  --c2:#5B6660; --c3:#D9D4C7; --c4:#E8E4DA; --soft:#2C3A31;
+  --acc:#1B6B44; --acc-bg:#E3F0E6; --lime:#C8F169; --warn:#C2620A;
+  --glow:none;
+  --mono:'IBM Plex Mono',ui-monospace,Menlo,monospace;
+  --head:'Space Grotesk',system-ui,sans-serif;
+  --sans:'Inter',system-ui,-apple-system,sans-serif;
+  --card:0 1px 2px rgba(22,32,26,.06),0 8px 24px rgba(22,32,26,.05);
+  --lift:0 2px 4px rgba(22,32,26,.07),0 14px 32px rgba(22,32,26,.09);
+  color-scheme:light;
+}
+:root[data-skin=field] body{background:var(--bg);font:15px/1.5 var(--sans);color:var(--c)}
+:root[data-skin=field] #app{background:var(--bg);border:0;text-shadow:none}
+:root[data-skin=field] #app::before,:root[data-skin=field] #app::after,:root[data-skin=field] .band{display:none}
+:root[data-skin=field] body.on #app{animation:none}
+:root[data-skin=field] #boot{display:none}
+:root[data-skin=field] :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+
+/* type */
+:root[data-skin=field] h1{font:700 clamp(30px,8vw,40px)/1.05 var(--head);letter-spacing:-.03em}
+:root[data-skin=field] h2{font:600 22px/1.2 var(--head);letter-spacing:-.01em}
+:root[data-skin=field] .sub{font:500 12px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--c2);margin-top:8px}
+:root[data-skin=field] .lbl{font:500 11px var(--mono);letter-spacing:.12em;color:var(--c2)}
+:root[data-skin=field] .big{font:700 48px/1 var(--head);letter-spacing:-.02em}
+:root[data-skin=field] .ttl{font:500 16px/1.3 var(--sans)}
+:root[data-skin=field] .meta{font-size:13px;color:var(--c2)}
+:root[data-skin=field] .when{font:500 12px var(--mono);color:var(--c2)}
+:root[data-skin=field] .note{color:var(--soft)}
+
+/* header */
+:root[data-skin=field] header.top{border-bottom:0;padding-bottom:6px;background:var(--bg)}
+:root[data-skin=field] #stat-level,:root[data-skin=field] #stat-scrip{font-size:13px;color:var(--c2)}
+:root[data-skin=field] .rank{border:0;background:var(--c);color:var(--lime);border-radius:999px;padding:3px 10px;font:500 12px var(--mono)}
+
+/* cards */
+:root[data-skin=field] :is(.box,.perk,.toggles,.theme,.empty){background:var(--panel);border:1px solid transparent;border-radius:20px;box-shadow:var(--card)}
+:root[data-skin=field] .box{padding:18px 20px}
+:root[data-skin=field] .box.dash,:root[data-skin=field] .empty{border:1px dashed var(--c3);box-shadow:none;background:transparent}
+:root[data-skin=field] .empty{padding:16px 18px;color:var(--c2);font-size:14px}
+:root[data-skin=field] .box.hot{border-color:var(--acc)}
+:root[data-skin=field] .box.alarm{border-color:var(--warn);animation:none;box-shadow:0 0 0 3px rgba(194,98,10,.14)}
+
+/* quest rows */
+:root[data-skin=field] .list{gap:10px}
+:root[data-skin=field] .item{background:var(--panel);border:1px solid transparent;border-radius:16px;padding:12px 14px;box-shadow:var(--card)}
+:root[data-skin=field] .item.done{background:rgba(255,255,255,.55);box-shadow:none;border-color:var(--c4)}
+:root[data-skin=field] .item.done .ttl{color:var(--c2)}
+:root[data-skin=field] .item.late{border:1px dashed var(--warn)}
+:root[data-skin=field] .item.late .when{color:var(--warn)}
+:root[data-skin=field] .item.arm{border-color:var(--acc);background:var(--acc-bg)}
+@media(hover:hover){:root[data-skin=field] .item:hover{transform:translateY(-1px);box-shadow:var(--lift)}}
+:root[data-skin=field] .chk{width:28px;height:28px;border-radius:50%;border:2px solid #B9BFB8}
+:root[data-skin=field] .chk:hover{border-color:var(--acc)}
+:root[data-skin=field] .done .chk{background:var(--lime);border-color:var(--lime)}
+:root[data-skin=field] .chk svg{stroke:var(--c)}
+
+/* chips, buttons, pills */
+:root[data-skin=field] .chip{border:0;border-radius:999px;padding:3px 10px;font:500 12px var(--sans);background:var(--acc-bg);color:var(--acc);letter-spacing:0}
+:root[data-skin=field] .chip.main{background:var(--c);color:var(--lime)}
+:root[data-skin=field] .chip.ghost{background:transparent;border:1px solid var(--c3);color:var(--c2)}
+:root[data-skin=field] .btn{border:1px solid var(--c3);border-radius:12px;background:var(--panel);color:var(--c);font:500 14px var(--sans);letter-spacing:0;padding:8px 14px;min-height:42px}
+:root[data-skin=field] .btn:hover{border-color:var(--c)}
+:root[data-skin=field] .btn.pri,:root[data-skin=field] .btn.on{background:var(--c);border-color:var(--c);color:#fff;font-weight:600}
+:root[data-skin=field] .btn.pri:hover{background:#2A3830}
+:root[data-skin=field] .btn.out{border-color:var(--c3);color:var(--c)}
+:root[data-skin=field] .btn.wide{font:600 15px var(--sans);letter-spacing:0;padding:12px 0}
+:root[data-skin=field] .pill{border:1px solid var(--c3);border-radius:999px;background:var(--panel);color:var(--c2);font:500 13px var(--sans)}
+:root[data-skin=field] .pill.on{background:var(--acc);border-color:var(--acc);color:#fff}
+:root[data-skin=field] .mic.live{background:var(--warn);border-color:var(--warn);color:#fff}
+
+/* forms */
+:root[data-skin=field] :is(textarea,input[type=text],input[type=date],input[type=time],select){background:var(--panel);border:1px solid var(--c3);border-radius:12px;color:var(--c);font-family:var(--sans)}
+:root[data-skin=field] :is(textarea,input,select):focus{outline:none;border-color:var(--acc);box-shadow:0 0 0 3px rgba(27,107,68,.15)}
+:root[data-skin=field] textarea{border-color:var(--c3);border-radius:16px;padding:14px 16px;box-shadow:var(--card)}
+:root[data-skin=field] input[type=date],:root[data-skin=field] input[type=time]{color-scheme:light}
+:root[data-skin=field] ::placeholder{color:#8F978F}
+
+/* quick add */
+:root[data-skin=field] .qa-in{background:var(--panel);border:1px solid transparent;border-radius:18px;padding:6px 6px 6px 18px;box-shadow:var(--card)}
+:root[data-skin=field] .qa-in:focus-within{border-color:var(--acc);box-shadow:0 0 0 4px rgba(27,107,68,.12),var(--card)}
+:root[data-skin=field] .qa-in span{font:600 20px var(--sans);color:var(--acc)}
+:root[data-skin=field] .qa-in input{border:0;box-shadow:none;background:transparent;padding:12px 0}
+:root[data-skin=field] .qa-in input:focus{box-shadow:none}
+:root[data-skin=field] .qa-in .btn{border-radius:12px;min-height:44px;padding:0 20px}
+:root[data-skin=field] .qa-chips .sep{color:var(--c3)}
+
+/* meters */
+:root[data-skin=field] .seg{gap:3px;height:8px;margin-top:14px}
+:root[data-skin=field] .seg i{background:var(--c4);border-radius:3px}
+:root[data-skin=field] .seg i.on{background:var(--acc);box-shadow:none}
+:root[data-skin=field] #thr-seg i.on{background:var(--warn)}
+:root[data-skin=field] .bar{border:0;height:8px;border-radius:4px;background:var(--c4);overflow:hidden}
+:root[data-skin=field] .bar>i{background:var(--acc);border-radius:4px;box-shadow:none}
+:root[data-skin=field] .ring .bg{stroke:var(--c4)}
+:root[data-skin=field] .ring .fg{stroke:var(--acc);filter:none;stroke-linecap:round}
+:root[data-skin=field] .ring b{font:600 12px var(--mono)}
+:root[data-skin=field] .ring{width:56px;height:56px}
+:root[data-skin=field] .ring svg{width:56px;height:56px}
+
+/* perks */
+:root[data-skin=field] .perks{gap:12px}
+:root[data-skin=field] .perk{padding:16px;color:var(--c)}
+:root[data-skin=field] .perk.today{border-color:var(--acc)}
+:root[data-skin=field] .perk.earned{background:var(--c);color:#fff}
+:root[data-skin=field] .perk.earned .meta{color:#B8C2BC}
+:root[data-skin=field] .perk .ttl{font:600 17px var(--head)}
+
+/* calendar */
+:root[data-skin=field] .day{background:var(--panel);border:1px solid transparent;border-radius:14px;color:var(--c);box-shadow:var(--card)}
+:root[data-skin=field] .day b{font:700 20px/1.1 var(--head)}
+:root[data-skin=field] .day small{font:500 11px var(--mono);color:var(--c2);letter-spacing:.06em}
+:root[data-skin=field] .day.today:not(.sel){border-color:var(--acc)}
+:root[data-skin=field] .day.sel{background:var(--c);color:#fff;border-color:var(--c)}
+:root[data-skin=field] .day.sel small{color:#B8C2BC}
+:root[data-skin=field] .dots i{border-radius:50%;background:var(--acc)}
+:root[data-skin=field] .day.sel .dots i{background:var(--lime)}
+:root[data-skin=field] .agenda .t{font:500 12px var(--mono)}
+:root[data-skin=field] .agenda .item{border-left:4px solid var(--c3)}
+:root[data-skin=field] .agenda .item.q{background:var(--panel);color:var(--c);border-left-color:var(--acc)}
+:root[data-skin=field] .agenda .item.q .when,:root[data-skin=field] .agenda .item.q .meta{color:var(--c2)}
+:root[data-skin=field] .agenda .item.q .chk{border-color:#B9BFB8}
+:root[data-skin=field] .agenda .item.q.done .chk{background:var(--lime)}
+:root[data-skin=field] .agenda .item.q.done .chk svg{stroke:var(--c)}
+:root[data-skin=field] .endline{border-top:1px dashed var(--c3);font-size:13px}
+
+/* report */
+:root[data-skin=field] .bars i{background:#CFE3D4;border-radius:6px 6px 2px 2px}
+:root[data-skin=field] .bars i.now{background:var(--acc)}
+:root[data-skin=field] .bars i.none{border:1px dashed var(--c3)}
+:root[data-skin=field] .bars>div{font:500 11px var(--mono)}
+:root[data-skin=field] .stat3 b{font:700 34px/1 var(--head);letter-spacing:-.02em}
+:root[data-skin=field] .stat3 span{font:500 11px var(--mono);text-transform:uppercase;letter-spacing:.1em}
+:root[data-skin=field] .reg{font-size:14px}
+:root[data-skin=field] .reg em{font:500 12px var(--mono)}
+:root[data-skin=field] #s-data .box.hot{background:var(--c);color:#fff;border-color:var(--c)}
+:root[data-skin=field] #s-data .box.hot .lbl{color:var(--lime)!important}
+:root[data-skin=field] #s-data .box.hot .note{color:#E4EAE6}
+:root[data-skin=field] #s-data .box.hot .meta,:root[data-skin=field] #s-data .box.hot .meta a{color:#B8C2BC!important}
+:root[data-skin=field] #s-data .box.hot .btn.pri{background:var(--lime);border-color:var(--lime);color:var(--c)}
+:root[data-skin=field] #s-data .box.hot .btn:not(.pri){background:transparent;color:#fff;border-color:#4A5A50}
+
+/* settings */
+:root[data-skin=field] .toggles{padding:4px 18px}
+:root[data-skin=field] .toggles>div{border-top-color:var(--c4);padding:10px 0}
+:root[data-skin=field] .theme{padding:12px 14px}
+:root[data-skin=field] .theme.on{border-color:var(--acc)}
+:root[data-skin=field] .theme .sw{border-radius:10px;border:0}
+:root[data-skin=field] .theme .sw i{border-radius:2px}
+:root[data-skin=field] .theme[data-theme-id=field] .sw{background:#F2F0E9;box-shadow:inset 0 0 0 1px var(--c3)}
+:root[data-skin=field] .theme .ttl{color:var(--c)}
+:root[data-skin=field] .theme .lbl{color:var(--acc)!important}
+:root[data-skin=field] details summary{list-style-position:inside}
+
+/* navigation: bottom bar on phones */
+:root[data-skin=field] nav.tabs{background:rgba(255,255,255,.88);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--c4)}
+:root[data-skin=field] nav.tabs a{color:var(--c2);border-top:0;font:500 11px var(--sans);letter-spacing:0}
+:root[data-skin=field] nav.tabs a[aria-current=page]{color:var(--acc)}
+:root[data-skin=field] nav.tabs svg{stroke-width:1.8}
+:root[data-skin=field] .radar{display:none}
+
+/* ticker becomes a quiet radio line */
+:root[data-skin=field] .ticker{background:var(--bg);border-bottom:1px solid var(--c4);font:500 11px var(--mono);letter-spacing:.06em;height:32px}
+:root[data-skin=field] .ticker b{background:var(--c);color:var(--lime);border-radius:999px;padding:2px 9px;font-weight:500}
+:root[data-skin=field] .ticker .rail span{color:var(--c2)}
+:root[data-skin=field] .ticker .rail span i{color:var(--acc)}
+:root[data-skin=field] .ticker .sig i{background:var(--acc);border-radius:1px}
+
+/* sheets, toast, celebration */
+:root[data-skin=field] dialog{background:var(--panel);color:var(--c);border:0;border-radius:24px;box-shadow:0 24px 60px rgba(22,32,26,.22)}
+:root[data-skin=field] dialog::backdrop{background:rgba(22,32,26,.36);backdrop-filter:blur(3px)}
+:root[data-skin=field] dialog form{padding:22px}
+:root[data-skin=field] dialog .detect{color:var(--acc);font:500 12px var(--mono)}
+:root[data-skin=field] #toast{background:var(--c);color:#fff;border-radius:14px;padding:11px 16px;font:500 14px var(--sans);letter-spacing:0;box-shadow:var(--lift)}
+:root[data-skin=field] #toast .undo{border:0;background:var(--lime);color:var(--c);border-radius:9px;font:600 13px var(--sans);letter-spacing:0}
+:root[data-skin=field] #toast .undo:hover{background:#D8F78E;color:var(--c)}
+:root[data-skin=field] .float{font:700 18px var(--head);color:var(--acc);text-shadow:0 2px 10px rgba(255,255,255,.9)}
+:root[data-skin=field] .spark{background:var(--acc);border-radius:50%;box-shadow:none}
+:root[data-skin=field] .item.pop{animation-name:popf}
+@keyframes popf{30%{transform:scale(1.02);background:var(--acc-bg)}100%{transform:none}}
+:root[data-skin=field] #banner{background:rgba(22,32,26,.45);backdrop-filter:blur(4px)}
+:root[data-skin=field] #banner .card{background:var(--panel);border:0;border-radius:28px;box-shadow:0 30px 80px rgba(22,32,26,.3)}
+:root[data-skin=field] #banner .k{font:500 12px var(--mono);color:var(--acc)}
+:root[data-skin=field] #banner .t{font:700 clamp(36px,9vw,56px)/1 var(--head);letter-spacing:-.02em;animation:none;color:var(--c)}
+:root[data-skin=field] #banner .s{color:var(--c2)}
+:root[data-skin=field] #banner .icon svg{stroke:var(--acc)}
+:root[data-skin=field] .screen.on.enter{animation-name:scrinf}
+@keyframes scrinf{from{opacity:0;transform:translateY(6px)}}
+@media(max-width:600px){
+  :root[data-skin=field] dialog{border-radius:24px 24px 0 0}
+  :root[data-skin=field] dialog form::before{background:var(--c3);border-radius:2px}
+}
+
+/* desktop: rail of pills + roomy columns */
+@media(min-width:960px){
+  :root[data-skin=field] #app{padding-left:240px}
+  :root[data-skin=field] nav.tabs{width:240px;background:var(--bg);backdrop-filter:none;border-right:1px solid var(--c4);border-top:0;padding:28px 16px;gap:4px}
+  :root[data-skin=field] nav.tabs .brand{font:700 22px/1 var(--head);letter-spacing:-.01em;padding:0 10px 28px;display:flex;flex-direction:column}
+  :root[data-skin=field] nav.tabs .brand small{font:500 11px var(--mono);letter-spacing:.1em;color:var(--c2)}
+  :root[data-skin=field] nav.tabs a{border-left:0;border-radius:14px;padding:12px 14px;font:500 15px var(--sans);color:var(--c2)}
+  :root[data-skin=field] nav.tabs a:hover{background:rgba(22,32,26,.05);color:var(--c)}
+  :root[data-skin=field] nav.tabs a[aria-current=page]{background:var(--c);color:#fff}
+  :root[data-skin=field] nav.tabs a[aria-current=page] svg{stroke:var(--lime)}
+  :root[data-skin=field] header.top{padding:32px 40px 12px}
+  :root[data-skin=field] h1{font-size:44px}
+  :root[data-skin=field] main{padding:20px 40px 56px;max-width:1480px}
+  :root[data-skin=field] main.cols{gap:24px}
+  :root[data-skin=field] #toast{left:calc(50% + 120px)}
+  :root[data-skin=field] .day{min-height:104px;padding:10px 12px}
+  :root[data-skin=field] .week.wk .day{min-height:240px}
+  :root[data-skin=field] .day .evs span{border-left:3px solid var(--c3);border-radius:4px;color:var(--c);background:#F7F5F0}
+  :root[data-skin=field] .day .evs span.q{border-left-color:var(--acc);background:var(--acc-bg)}
+  :root[data-skin=field] .day.sel{background:var(--panel);color:var(--c);border:2px solid var(--c)}
+  :root[data-skin=field] .day.sel small{color:var(--c2)}
+  :root[data-skin=field] .day .evs em{color:var(--c2)}
+  :root[data-skin=field] .item:hover,:root[data-skin=field] .day:hover,:root[data-skin=field] .theme:hover{border-color:var(--c3)}
+}
+@media(max-width:959px){
+  :root[data-skin=field] header.top{flex-wrap:wrap;row-gap:12px}
+  :root[data-skin=field] #toast span{white-space:nowrap}
+}

@@ -52,7 +52,7 @@ export function buzz(pattern) { try { navigator.vibrate?.(pattern); } catch {} }
 export function boot(lines, then) {
   let seen = false;
   try { seen = sessionStorage.getItem('outpost-booted') === '1'; sessionStorage.setItem('outpost-booted', '1'); } catch {}
-  if (seen || calm()) { then(); return; }
+  if (seen || calm() || document.documentElement.dataset.skin === 'field') { then(); return; }
   const el = document.createElement('div');
   el.id = 'boot';
   el.innerHTML = `<div class="scr"><div class="logo">OUTPOST</div><div class="out"></div><span class="cur"></span></div><div class="skip">TAP TO SKIP</div>`;

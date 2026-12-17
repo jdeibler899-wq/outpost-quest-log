@@ -194,3 +194,6 @@ dialog form{padding:18px;display:flex;flex-direction:column;gap:12px}
   #toast{left:calc(50% + 110px);bottom:28px}
   .item:hover,.day:hover,.theme:hover,.btn:hover{border-color:var(--c)}
 }
+
+/* Retro skins keep the all-caps terminal voice; the text itself is written in sentence case. */
+:root:not([data-skin=field]) :is(h1,h2,.btn,.when,.chip,.sub,#toast,.pill,nav.tabs a,.agenda .t,.endline,.reg span,.reg em,.detect,.stat3 span,.rank,#stat-level,#stat-scrip,.lbl,nav.tabs .brand,.item .meta){text-transform:uppercase}

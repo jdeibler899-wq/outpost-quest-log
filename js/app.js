@@ -7,6 +7,7 @@ import * as notify from './notify.js';
 import { describe as repeatText, track, grid, cleanRule, occursOn } from './repeat.js';
 import { loadLocal, save, adopt, connectRemote, remoteName, syncUser, signIn, signOutSync, firebaseConfig, setFirebaseConfig, syncError, firebaseHandle } from './store.js';
 import { mountInbox, inboxKeyFromHash } from './inbox.js';
+import { mountClaude, newKey } from './claude.js';
 import { toICS, fromICS } from './ics.js';
 import { ripples, boot, sfx, setSound, buzz, countTo, segments, burst, banner, enter, glitch, ticker, radar, rankFor } from './fx.js';
 
@@ -460,6 +461,7 @@ function renderSetup() {
   const reg = $('regions');
   if (!reg.contains(document.activeElement)) reg.innerHTML = s.regions.map(r => `<div class="regrow" style="--rc:${esc(r.color)}"><label class="f"><span class="meta" style="margin:0">${esc(r.label)}</span><input type="text" id="reg-${esc(r.id)}" data-reg="${esc(r.id)}" value="${esc(r.name)}" maxlength="24"></label>
     <div class="swatches" role="radiogroup" aria-label="${esc(r.name)} color">${REGION_COLORS.map(c => `<button type="button" class="sw-dot ${c === r.color ? 'on' : ''}" style="--dc:${c}" data-act="reg-color" data-reg="${esc(r.id)}" data-color="${c}" role="radio" aria-checked="${c === r.color}" aria-label="${c}"></button>`).join('')}</div></div>`).join('');
+  renderClaude();
   $('save-note').textContent = remoteName() === 'claude' ? 'Saved to your Claude account, private to you, and on this device.' : remoteName() === 'firebase' ? 'Synced to your account and saved on this device.' : 'Saved in this browser on this device. Back up to move it elsewhere.';
   renderSync();
   const R = RULES.reward;
@@ -489,6 +491,7 @@ function render() {
   notify.schedule(state, itemsOn, fmtTime);
   setSound(state.settings.sound);
   renderChrome();
+  bridge?.refresh();
   ({ stat: renderStat, add: renderAdd, cal: renderCal, data: renderData, setup: renderSetup })[ui.tab]();
 }
 
@@ -1057,6 +1060,35 @@ function takeInboxKey() {
 }
 takeInboxKey();
 addEventListener('hashchange', takeInboxKey);
+
+// Claude access (js/claude.js): a private copy Claude can read, and requests
+// from Claude to add, change or finish quests, applied here with undo.
+var bridge = mountClaude({
+  getKey: () => state.settings.claudeKey, getState: () => state, getFirebase: firebaseHandle, complete,
+  dayOf: s => today(s, now()),
+  onChanges: done => { blip(); commit(done.length === 1 ? `Claude ${done[0]}` : `Claude made ${done.length} changes: ${done.join(', ')}`); },
+});
+bridge.refresh();
+const claudeLine = k => `Outpost key for Claude: ${k}`;
+function renderClaude() {
+  const box = $('claude-box');
+  if (!box) return;
+  if (window.claude?.use) { box.innerHTML = `<div class="meta" style="margin:0">Claude access runs in the web app at its own address.</div>`; return; }
+  const k = state.settings.claudeKey;
+  box.innerHTML = k
+    ? `<div class="meta" style="margin:0 0 8px">On. Claude can read your open quests, the last 30 days of finished ones, habits and stats, and can add, change or finish quests. It can’t delete anything, and every change it makes shows here with Undo. Your email summary, alert settings and exact map pins stay out.</div>
+       <div class="btns"><button class="btn pri" type="button" id="cl-copy">Copy key for Claude</button><button class="btn out" type="button" id="cl-new">New key</button><button class="btn" type="button" id="cl-off">Turn off</button></div>`
+    : `<div class="meta" style="margin:0 0 8px">Let Claude read your quest log and add or update quests for you. It gets a private copy behind a long random key; your account data stays locked to your sign-in.</div>
+       <div class="btns"><button class="btn pri" type="button" id="cl-on">Turn on</button></div>`;
+  if ($('cl-on')) $('cl-on').onclick = () => { state.settings.claudeKey = newKey(); commit('Claude access on. Copy the key and paste it to Claude', { undoable: false }); bridge.refresh(); copyText(claudeLine(state.settings.claudeKey), 'Key copied. Paste it to Claude once'); };
+  if ($('cl-copy')) $('cl-copy').onclick = () => copyText(claudeLine(k), 'Key copied. Paste it to Claude once');
+  if ($('cl-new')) $('cl-new').onclick = () => confirmSheet('Make a new key?', 'The old key stops working right away. Paste the new one to Claude afterwards.', 'New key', async () => {
+    await bridge.remove(k); state.settings.claudeKey = newKey(); commit('New key made', { undoable: false }); bridge.refresh(); copyText(claudeLine(state.settings.claudeKey), 'New key copied. Paste it to Claude');
+  });
+  if ($('cl-off')) $('cl-off').onclick = () => confirmSheet('Turn off Claude access?', 'This deletes the copy Claude reads. Claude can’t see or change your quests until you turn it on again with a new key.', 'Turn off', async () => {
+    await bridge.remove(k); delete state.settings.claudeKey; commit('Claude access off', { undoable: false }); bridge.refresh();
+  });
+}
 route();
 committed = JSON.stringify(state);
 setInterval(() => {

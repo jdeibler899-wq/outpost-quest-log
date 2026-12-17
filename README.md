@@ -55,6 +55,25 @@ The config is not a secret; the sign-in and rules protect the data.
 `js/vendor/firebase.js` is a local bundle of the Firebase SDK (so the app loads
 no outside scripts). Rebuild it with `npm install && npm run build:firebase`.
 
+## Claude access (read and update from Claude)
+
+Settings → Claude access → Turn on. The app makes a long random key and keeps a
+private copy of the quest log at `bridge/{key}` in Firestore (rules in
+`firestore.rules`). Paste the copied key line to Claude once.
+
+- Claude reads: open quests, ones finished in the last 30 days, repeats,
+  habits, stats, regions, happiness history and recent log lines.
+- Left out: the email summary, keys, alert settings, exact map pins, anything
+  finished more than 30 days ago. The real data (`users/{uid}`) stays locked to
+  Google sign-in.
+- Claude can add, change (title, type, region, date, time, notes, place) or
+  finish quests. It can't delete. Requests are checked in `js/claude.js` and
+  applied the next time the app is open on any device, with an Undo toast.
+- Turn off deletes the copy; New key cuts off the old key.
+
+Claude's side: `tools/outpost.mjs read | add | update | done | status`
+(key in `OUTPOST_CLAUDE_KEY`; behind a proxy add `NODE_USE_ENV_PROXY=1`).
+
 ## Scoring rules (all in `js/game.js`, `RULES`)
 
 - Main quest: +40 XP, +25 scrip, +2 happiness, threat -5.

@@ -221,3 +221,22 @@
   :root[data-skin=field] header.top{flex-wrap:wrap;row-gap:12px}
   :root[data-skin=field] #toast span{white-space:nowrap}
 }
+
+/* repeats and the long-term record */
+:root[data-skin=field] #rep-box{border-left:3px solid var(--acc-bg);padding-left:14px}
+:root[data-skin=field] .rd span{border-radius:50%;border-color:var(--c3);background:var(--panel);font:600 13px var(--sans)}
+:root[data-skin=field] .rd input:checked+span{background:var(--c);color:var(--lime);border-color:var(--c)}
+:root[data-skin=field] .hgrid i{border-radius:3px}
+:root[data-skin=field] .hgrid i.done,:root[data-skin=field] .hkey i.done{background:var(--acc)}
+:root[data-skin=field] .hgrid i.miss,:root[data-skin=field] .hkey i.miss{background:#F3D2B3;border:0}
+:root[data-skin=field] .hgrid i.off,:root[data-skin=field] .hkey i.off{background:#ECE9E0;opacity:1}
+:root[data-skin=field] .hgrid i.today{border:2px solid var(--acc);background:transparent}
+:root[data-skin=field] .hkey i{border-radius:3px}
+:root[data-skin=field] .hist{border-top:1px solid var(--c4)}
+:root[data-skin=field] .hstats b,:root[data-skin=field] .trk-n b{font:700 24px/1 var(--head)}
+:root[data-skin=field] .hstats span,:root[data-skin=field] .trk-n span{font:500 10px var(--mono);letter-spacing:.08em;text-transform:uppercase}
+:root[data-skin=field] .hstats>div{background:#F7F5F0;border-radius:12px;padding:10px 4px}
+:root[data-skin=field] .trk{border-top:1px solid var(--c4)}
+:root[data-skin=field] .hkey{font:500 11px var(--mono)}
+:root[data-skin=field] .item.rpt .meta{color:var(--acc)}
+:root[data-skin=field] input[type=number]{background:var(--panel);border:1px solid var(--c3);border-radius:12px;color:var(--c);padding:10px 12px;font:16px var(--sans)}

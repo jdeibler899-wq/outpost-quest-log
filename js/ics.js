@@ -2,6 +2,7 @@
 // import it) and import events from an .ics file exported by either.
 
 import { pad, dayKey } from './dates.js';
+import { toRRule } from './repeat.js';
 
 const esc = s => String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
 const compact = d => d.replace(/-/g, '');
@@ -23,8 +24,9 @@ export function toICS(items, regions) {
     } else {
       lines.push(`DTSTART;VALUE=DATE:${compact(it.date)}`, `DTEND;VALUE=DATE:${compact(nextDay(it.date))}`);
     }
+    if (it.repeat) lines.push(`RRULE:${toRRule(it.repeat)}`);
     const label = it.type === 'main' ? 'Main quest: ' : it.type === 'side' ? 'Side quest: ' : '';
-    lines.push(`SUMMARY:${esc(label + it.title)}${it.done ? ' ✓' : ''}`);
+    lines.push(`SUMMARY:${esc(label + it.title)}${it.done && !it.repeat ? ' ✓' : ''}`);
     lines.push(`DESCRIPTION:${esc([reg ? reg.name : '', it.notes || ''].filter(Boolean).join('\n'))}`);
     lines.push('END:VEVENT');
   }

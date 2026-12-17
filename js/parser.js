@@ -3,6 +3,7 @@
 // region. Anything it can't place goes to the "needs review" pile.
 
 import { dayKey, addDays, pad } from './dates.js';
+import { cleanRule, nextOn } from './repeat.js';
 
 const WEEKDAYS = [
   ['sun', /^sun(day)?$/],
@@ -65,14 +66,59 @@ export function splitInput(text) {
     .filter(s => s.length > 1);
 }
 
+const NUMS = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+const WD_LIST = `${WD_RE}s?(?:(?:\\s*,\\s*|\\s+and\\s+|\\s*&\\s*|\\s*/\\s*|\\s+)${WD_RE}s?)*`;
+
+// Find a repeat phrase: "every day", "daily", "weekdays", "every other week",
+// "every 3 days", "every mon and thu", "mondays", "monthly", "every year".
+// Returns { rule, match } or null.
+export function parseRepeat(low) {
+  let m, rule = null;
+  const days = s => [...s.matchAll(new RegExp(WD_RE, 'g'))].map(x => weekdayIndex(x[1]));
+  if ((m = low.match(new RegExp(`\\bevery (other |second |(\\d{1,2}|two|three|four|five|six) )?(day|week|month|year)s?(?: on ${WD_LIST})?\\b`)))) {
+    const n = m[1] ? (/other|second/.test(m[1]) ? 2 : Number(m[2]) || NUMS[m[2]]) : 1;
+    rule = { freq: m[3], every: n, days: m[3] === 'week' ? days(m[0].split(' on ')[1] || '') : [] };
+  } else if ((m = low.match(new RegExp(`\\bevery (other |second )?${WD_LIST}\\b`)))) {
+    rule = { freq: 'week', every: m[1] ? 2 : 1, days: days(m[0]) };
+  } else if ((m = low.match(/\b(?:every |each )?(weekday|weekend)s?\b/)) && (m[0].startsWith('e') || m[0].endsWith('s'))) {
+    rule = { freq: 'week', every: 1, days: m[1] === 'weekday' ? [1, 2, 3, 4, 5] : [0, 6] };
+  } else if ((m = low.match(/\b(daily|every ?day|each day|nightly|every night|every morning|each morning)\b/))) {
+    rule = { freq: 'day', every: 1 };
+  } else if ((m = low.match(/\b(weekly|biweekly|fortnightly|monthly|yearly|annually)\b/))) {
+    const w = m[1];
+    rule = w === 'weekly' ? { freq: 'week', every: 1, days: [] } : /biweekly|fortnightly/.test(w) ? { freq: 'week', every: 2, days: [] } : w === 'monthly' ? { freq: 'month', every: 1 } : { freq: 'year', every: 1 };
+  } else if ((m = low.match(new RegExp(`\\b(?:on )?(sun|mon|tues|tue|wednes|wed|thurs|thu|fri|satur|sat)days\\b(?:(?:\\s*,\\s*|\\s+and\\s+|\\s*&\\s*)${WD_RE}s?)*`)))) {
+    rule = { freq: 'week', every: 1, days: days(m[0]) };
+  }
+  if (!rule) return null;
+  let match = m[0];
+  if (/morning/.test(match) && !/\b(daily|every ?day|each day)\b/.test(match)) match = match; // time handled below
+  return { rule, match };
+}
+
 // Parse one captured line. `now` is a Date; returns a draft item.
 export function parseChunk(raw, now = new Date()) {
   let text = raw.trim();
   let low = text.toLowerCase();
   const today = dayKey(now);
   const cut = []; // regexes whose matches are removed from the title
-  const flags = [];
+  let flags = [];
   let date = null, time = null, guessedTime = false;
+
+  // ---- repeats ("every other week", "weekdays", "daily") ----
+  let repeat = null;
+  const rp = parseRepeat(low);
+  if (rp) {
+    repeat = rp.rule;
+    const at = low.indexOf(rp.match);
+    const after = low.slice(at + rp.match.length).match(/^\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?(?![:\d]|\s*(?:st|nd|rd|th|\/|am|pm|a\.?m|p\.?m|a\b|p\b|days?|weeks?|min|hours?))\b/);
+    if (after) time = Number(after[1]) > 12 ? to24(after[1], after[2]) : guessHour(after[1], after[2]);
+    if (/morning/.test(rp.match) && !after) { time = '08:00'; guessedTime = true; }
+    if (/night/.test(rp.match) && !after) { time = '21:00'; guessedTime = true; }
+    const gone = rp.match + (after ? after[0] : '');
+    text = (text.slice(0, at) + ' ' + text.slice(at + gone.length)).replace(/\s{2,}/g, ' ').trim();
+    low = text.toLowerCase();
+  }
 
   // ---- dates ----
   let m;
@@ -164,6 +210,7 @@ export function parseChunk(raw, now = new Date()) {
   } else if (QUEST_VERBS.test(lead) || REMINDER_VERBS.test(lead)) type = 'side';
   else type = 'review';
 
+  if (repeat && (type === 'review' || (type === 'event' && !EVENT_WORDS.test(low)))) type = 'side';
   if ((m = low.match(/\b(asap|urgent)\b/))) { cut.push(m[0]); if (!date) date = today; }
   if (type === 'main' && !date && time) date = today;
   if ((type === 'event' || type === 'reminder') && !date && time) date = today;
@@ -199,7 +246,13 @@ export function parseChunk(raw, now = new Date()) {
   if (!title) title = text;
   if (title) title = title[0].toUpperCase() + title.slice(1);
 
-  return { title, type, region, date, time, flags, raw };
+  if (repeat) {
+    repeat = cleanRule(repeat, date || today);
+    // start on the first day it actually happens
+    date = nextOn(repeat, date || today, date || today) || date || today;
+    flags = flags.filter(f => !/past/.test(f));
+  }
+  return { title, type, region, date, time, repeat, flags, raw };
 }
 
 function fmt12(t) {

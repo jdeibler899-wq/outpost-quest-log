@@ -2,6 +2,7 @@
 // reused unchanged by the iPhone and Watch apps later.
 
 import { gameDay, addDays, weekStart } from './dates.js';
+import { occursOn, track, describe } from './repeat.js';
 
 export const RULES = {
   startHappiness: 70,
@@ -94,14 +95,29 @@ export function today(state, now = new Date()) {
 }
 
 export function isOverdue(item, day) {
-  return !item.done && item.type === 'main' && item.date && item.date < day;
+  return !item.repeat && !item.done && item.type === 'main' && item.date && item.date < day;
+}
+
+// Does this item show up on `day`? One-off items on their date, recurring ones on each occurrence.
+export const isOn = (it, day) => it.repeat ? occursOn(it.repeat, it.date, day) : it.date === day;
+
+// One row per item on `day`. A recurring item becomes a copy that carries the
+// occurrence day (occ) and whether that day was done.
+export function instance(it, day) {
+  if (!it.repeat) return it;
+  const hit = it.hits?.[day];
+  return { ...it, occ: day, done: !!hit, doneDay: hit ? day : null, reward: hit?.r || null };
+}
+export function itemsOn(state, day) {
+  return state.items.filter(i => i.type !== 'review' && isOn(i, day)).map(i => instance(i, day));
 }
 
 // Mark an item done (or undo). Returns the reward applied.
-export function complete(state, id, now = new Date()) {
+export function complete(state, id, now = new Date(), occ = null) {
   const it = state.items.find(i => i.id === id);
   if (!it) return null;
   const day = today(state, now);
+  if (it.repeat) return completeOcc(state, it, occ || day, day, now);
   if (it.done) {
     // undo: reverse the logged reward
     const r = it.reward || {};
@@ -114,6 +130,25 @@ export function complete(state, id, now = new Date()) {
   if (it.penalized) { r.xp = Math.round(r.xp * RULES.lateRewardFactor); r.scrip = Math.round(r.scrip * RULES.lateRewardFactor); }
   it.done = true; it.doneDay = day; it.doneAt = now.getTime(); it.reward = r;
   apply(state, day, isBonus ? 'bonus' : it.type, r, it.title);
+  return r;
+}
+
+// Tick (or untick) one day of a recurring item. Later days can't be ticked yet;
+// a past day pays half, like an overdue quest.
+function completeOcc(state, it, occ, day, now) {
+  if (occ > day || !occursOn(it.repeat, it.date, occ)) return null;
+  it.hits ||= {};
+  const hit = it.hits[occ];
+  if (hit) {
+    const r = hit.r || {};
+    apply(state, day, 'undo', { xp: -(r.xp || 0), scrip: -(r.scrip || 0), happy: -(r.happy || 0), threat: -(r.threat || 0) }, `Undid ${it.title}`);
+    delete it.hits[occ];
+    return null;
+  }
+  let r = { ...(RULES.reward[it.type] || RULES.reward.reminder) };
+  if (occ < day) { r.xp = Math.round(r.xp * RULES.lateRewardFactor); r.scrip = Math.round(r.scrip * RULES.lateRewardFactor); r.happy = 0; r.threat = 0; }
+  it.hits[occ] = { at: now.getTime(), r };
+  apply(state, day, it.type, r, it.title);
   return r;
 }
 
@@ -150,12 +185,14 @@ export function rollover(state, now = new Date()) {
   let guard = 0;
   while (state.lastDay < cur && guard++ < 400) {
     const day = state.lastDay;
-    const missed = state.items.filter(i => i.type === 'main' && !i.done && !i.penalized && i.date && i.date <= day);
-    const doneMain = state.items.some(i => i.type === 'main' && i.doneDay === day);
+    const missed = state.items.filter(i => i.type === 'main' && (i.repeat
+      ? occursOn(i.repeat, i.date, day) && !i.hits?.[day]
+      : !i.done && !i.penalized && i.date && i.date <= day));
+    const doneMain = state.items.some(i => i.type === 'main' && (i.repeat ? !!i.hits?.[day] : i.doneDay === day));
     if (missed.length) {
       for (const it of missed) {
         const cost = missCost(state.stats.missStreak);
-        it.penalized = day;
+        if (!it.repeat) it.penalized = day;
         apply(state, day, 'miss', { happy: -cost, threat: RULES.threatPerMiss }, `Missed: ${it.title}`);
         events.push(`Missed "${it.title}" (-${cost} happiness)`);
       }
@@ -176,7 +213,7 @@ export function rollover(state, now = new Date()) {
 // Offer one undated side quest per day as the bonus quest.
 export function pickBonus(state, day) {
   if (state.bonus && state.bonus.day === day) return;
-  const pool = state.items.filter(i => i.type === 'side' && !i.done && !i.date);
+  const pool = state.items.filter(i => i.type === 'side' && !i.done && !i.date && !i.repeat);
   if (!pool.length) { state.bonus = null; return; }
   // deterministic per day, so reloads don't reshuffle
   let h = 0; for (const c of day) h = (h * 31 + c.charCodeAt(0)) >>> 0;
@@ -187,7 +224,9 @@ function prune(state, day) {
   const cutoff = addDays(day, -120);
   state.log = state.log.filter(l => l.day >= cutoff);
   for (const k of Object.keys(state.history)) if (k < addDays(day, -400)) delete state.history[k];
-  state.items = state.items.filter(i => !(i.done && i.doneDay && i.doneDay < cutoff));
+  state.items = state.items.filter(i => !(i.done && i.doneDay && i.doneDay < cutoff) && !(i.repeat?.end && i.repeat.end < cutoff));
+  const keep = addDays(day, -800); // recurring records are kept for about two years
+  for (const i of state.items) if (i.hits) for (const k of Object.keys(i.hits)) if (k < keep) delete i.hits[k];
 }
 
 // Weekly numbers for the report screen.
@@ -197,7 +236,8 @@ export function weekReport(state, now = new Date()) {
   const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
   const happy = days.map(d => d === day ? state.stats.happiness : (d < day ? state.history[d] ?? null : null));
   const inWeek = d => d && d >= start && d <= days[6];
-  const mains = state.items.filter(i => i.type === 'main' && inWeek(i.date));
+  const shown = days.filter(d => d <= day).flatMap(d => state.items.filter(i => i.repeat && isOn(i, d)).map(i => instance(i, d)));
+  const mains = [...state.items.filter(i => i.type === 'main' && !i.repeat && inWeek(i.date)), ...shown.filter(i => i.type === 'main')];
   const mainsDone = mains.filter(i => i.done).length;
   const logW = state.log.filter(l => inWeek(l.day));
   const xp = logW.reduce((a, l) => a + l.xp, 0);
@@ -205,7 +245,8 @@ export function weekReport(state, now = new Date()) {
   const misses = logW.filter(l => l.kind === 'miss');
   const raids = logW.filter(l => l.kind === 'raid').length;
   const regions = state.settings.regions.map(r => {
-    const its = state.items.filter(i => i.region === r.id && ['main', 'side', 'reminder'].includes(i.type) && (inWeek(i.date) || inWeek(i.doneDay)));
+    const its = [...state.items.filter(i => !i.repeat && i.region === r.id && ['main', 'side', 'reminder'].includes(i.type) && (inWeek(i.date) || inWeek(i.doneDay))),
+      ...shown.filter(i => i.region === r.id && ['main', 'side', 'reminder'].includes(i.type) && (i.done || i.occ < day))];
     const done = its.filter(i => i.done).length;
     return { ...r, total: its.length, done, pct: its.length ? Math.round(100 * done / its.length) : null };
   });
@@ -220,8 +261,10 @@ export function weekSummaryText(state, now = new Date()) {
   const reg = r.regions.filter(x => x.total).map(x => `${x.label} (${x.name}): ${x.done}/${x.total} done`).join('; ') || 'no tracked items';
   const missList = r.misses.map(m => m.text.replace(/^Missed: /, '')).join(', ') || 'none';
   const upcoming = state.items
-    .filter(i => !i.done && i.date && i.date > r.days[6] && i.date <= addDays(r.days[6], 7))
+    .filter(i => !i.repeat && !i.done && i.date && i.date > r.days[6] && i.date <= addDays(r.days[6], 7))
     .map(i => `${i.date} ${i.time || ''} ${i.title} [${TYPES[i.type]}]`.replace(/\s+/g, ' ')).join('\n') || 'nothing scheduled yet';
+  const routines = state.items.filter(i => i.repeat && i.date <= r.day)
+    .map(i => { const t = track(i, r.day, 7); return `${i.title} (${describe(i.repeat, i.date).toLowerCase()}): ${t.done}/${t.due} this week, streak ${t.streak}`; }).join('; ') || 'none';
   const hp = r.happy.map((v, i) => `${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][i]} ${v ?? '-'}`).join(', ');
   return `My week (from my quest app), week of ${r.start}:
 - Happiness by day: ${hp}
@@ -229,6 +272,7 @@ export function weekSummaryText(state, now = new Date()) {
 - Missed: ${missList}
 - XP earned: ${r.xp}; threat now ${state.stats.threat}/100; raids: ${r.raids}
 - By area: ${reg}
+- Repeating tasks: ${routines}
 Next week so far:
 ${upcoming}`;
 }

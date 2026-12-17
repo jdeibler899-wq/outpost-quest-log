@@ -1,4 +1,4 @@
-# Outpost quest log: web app v0.6
+# Outpost quest log: web app v0.7
 
 A retro terminal life organizer that runs your to-dos, reminders and calendar
 as a game. This is build step 1 of 3: web app now, then a native iPhone app
@@ -120,6 +120,13 @@ tests/rules.test.js    tests
 2. Optional "sort with Claude" button using your own API key, only when you press it.
 3. Native iPhone app with Apple Calendar and Reminders sync.
 4. Apple Watch: today's main quests, voice capture, happiness number.
+
+## v0.7: recurring tasks and long-term tracking
+- Any item can repeat: every day, weekdays, every week or every other week on chosen days, every N days/weeks/months/years, monthly, yearly, with an optional end date (Repeat in the add/edit sheet).
+- Typing works too: "gym every mon wed fri 6am", "take out trash every other week on tuesday", "water plants every 3 days", "read daily", "standup weekdays 9", "pay rent monthly", "call grandma sundays".
+- Each day of a repeating item is ticked separately and kept in `hits` (about two years). A missed day of a repeating main quest costs happiness like any missed main quest.
+- Report → "Repeating tasks and habits": a 12-week done/missed grid per item, the current run, and the last-30-day rate. Opening a repeating item shows its 16-week grid, best run and totals.
+- Rules live in `js/repeat.js` (pure functions, tested in `tests/repeat.test.js`); the .ics export writes them as RRULEs.
 
 ## v0.6: Field manual look
 - New default look: light, warm paper background, white rounded cards, Space Grotesk headings, Inter text, IBM Plex Mono labels, dark ink buttons with a lime accent. Styles live in `css/field.css`, all scoped to `data-skin=field`.

@@ -1,6 +1,7 @@
 import { dayKey, addDays, fromKey, weekStart, fmtDay, fmtTime, fmtHour, dowName, MONTHS_LONG, gameDay } from './dates.js';
 import { sortInput, parseChunk } from './parser.js';
-import { RULES, TYPES, newState, levelInfo, missCost, complete, habitCheck, fortify, rollover, weekReport, weekSummaryText, today, isOverdue, pickBonus, DEFAULT_REGIONS } from './game.js';
+import { RULES, TYPES, newState, levelInfo, missCost, complete, habitCheck, fortify, rollover, weekReport, weekSummaryText, today, isOverdue, pickBonus, DEFAULT_REGIONS, itemsOn } from './game.js';
+import { describe as repeatText, track, grid, cleanRule, occursOn } from './repeat.js';
 import { loadLocal, save, adopt, connectRemote, remoteName, syncUser, signIn, signOutSync, firebaseConfig, setFirebaseConfig, syncError } from './store.js';
 import { toICS, fromICS } from './ics.js';
 import { boot, sfx, setSound, buzz, countTo, segments, burst, banner, enter, glitch, ticker, radar, rankFor } from './fx.js';
@@ -108,9 +109,13 @@ function applySettings() {
 function itemRow(it, { showDate = false, cls = '' } = {}) {
   const day = tday();
   const late = isOverdue(it, day);
-  const when = it.done ? 'Done' : late ? 'Overdue' : showDate && it.date ? `${dowName(it.date)} ${fmtTime(it.time)}` : it.time ? fmtTime(it.time) : it.date ? '' : 'No deadline';
-  const meta = [regionName(it.region), TYPES[it.type]].join(' · ');
-  return `<div class="item ${it.done ? 'done' : ''} ${late ? 'late' : ''} ${cls}" data-id="${esc(it.id)}">
+  const when = it.done ? 'Done' : late ? 'Overdue' : showDate && it.date && !it.occ ? `${dowName(it.date)} ${fmtTime(it.time)}` : it.time ? fmtTime(it.time) : it.date ? '' : 'No deadline';
+  let meta = [regionName(it.region), TYPES[it.type]].join(' · ');
+  if (it.repeat) {
+    const t = track(it, day);
+    meta = `↻ ${repeatText(it.repeat, it.date)}${t.streak >= 2 ? ` · ${t.streak} in a row` : ''} · ${regionName(it.region)}`;
+  }
+  return `<div class="item ${it.done ? 'done' : ''} ${late ? 'late' : ''} ${it.repeat ? 'rpt' : ''} ${cls}" data-id="${esc(it.id)}"${it.occ ? ` data-occ="${it.occ}"` : ''}>
     <button class="chk" type="button" data-act="done" aria-label="${it.done ? 'Mark not done' : 'Mark done'}: ${esc(it.title)}">${CHECK}</button>
     <button class="grow" type="button" data-act="edit"><div class="ttl">${esc(it.title)}</div><div class="meta">${esc(meta)}</div></button>
     <div class="when">${esc(when)}</div></div>`;
@@ -137,13 +142,15 @@ function renderStat() {
   f.textContent = `Fortify · ${RULES.fortifyCost} scrip → threat -${RULES.fortifyAmount}`;
 
   const bonusId = state.bonus?.day === day ? state.bonus.itemId : null;
-  const mains = state.items.filter(i => i.type === 'main' && ((!i.done && i.date && i.date <= day) || i.doneDay === day && i.date && i.date <= day)).sort(byTime);
+  const todays = itemsOn(state, day);
+  const mains = [...state.items.filter(i => i.type === 'main' && !i.repeat && ((!i.done && i.date && i.date <= day) || i.doneDay === day && i.date && i.date <= day)),
+    ...todays.filter(i => i.repeat && i.type === 'main')].sort(byTime);
   const done = mains.filter(i => i.done).length;
   $('main-head').textContent = `Main quests · ${done} of ${mains.length} done`;
   const pct = mains.length ? done / mains.length : 0;
   $('ring').innerHTML = `<svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="18" class="bg"/><circle cx="22" cy="22" r="18" class="fg" style="stroke-dashoffset:${(113.1 * (1 - pct)).toFixed(1)}"/></svg><b>${mains.length ? Math.round(pct * 100) + '%' : '—'}</b>`;
   $('ring').title = `${done} of ${mains.length} main quests done today`;
-  const next = state.items.filter(i => i.type === 'main' && !i.done && i.date > day).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))[0];
+  const next = state.items.filter(i => i.type === 'main' && !i.repeat && !i.done && i.date > day).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))[0];
   $('main-list').innerHTML = (mains.length ? mains.map(i => itemRow(i)).join('') : empty('No main quests due today.')) +
     (next ? `<div class="meta">Next up: ${esc(next.title)} · ${esc(fmtDay(next.date))}</div>` : '');
 
@@ -157,12 +164,14 @@ function renderStat() {
     bb.innerHTML = `<div class="lbl" style="margin-bottom:8px">Bonus quest</div>` + itemRow(b);
   }
 
-  const others = state.items.filter(i => (i.type === 'event' || i.type === 'reminder') && i.date === day).sort(byTime);
+  const others = todays.filter(i => i.type === 'event' || i.type === 'reminder').sort(byTime);
   $('other-wrap').classList.toggle('hide', !others.length);
   $('other-list').innerHTML = others.map(i => itemRow(i)).join('');
 
-  const sides = state.items.filter(i => i.type === 'side' && !i.done && i.id !== (state.bonus?.accepted ? bonusId : null));
-  $('side-count').textContent = sides.length ? `${sides.length} open` : '';
+  const sides = [...todays.filter(i => i.repeat && i.type === 'side'),
+    ...state.items.filter(i => i.type === 'side' && !i.repeat && !i.done && i.id !== (state.bonus?.accepted ? bonusId : null))];
+  const openSides = sides.filter(i => !i.done).length;
+  $('side-count').textContent = openSides ? `${openSides} open` : '';
   $('side-list').innerHTML = sides.length ? sides.slice(0, 5).map(i => itemRow(i, { showDate: true })).join('') + (sides.length > 5 ? `<div class="meta">+${sides.length - 5} more</div>` : '') : empty('No side quests. Things without a deadline land here.');
 
   $('perk-list').innerHTML = state.habits.length ? state.habits.map(h => {
@@ -184,13 +193,13 @@ function quickPreview() {
   if (!v) { out.innerHTML = ''; return; }
   const items = sortInput(v, now());
   out.innerHTML = items.map(p => `<span class="chip ${p.type === 'main' ? 'main' : ''}">${esc(TYPES[p.type])}</span>` +
-    [p.date && fmtDay(p.date), p.time && fmtTime(p.time), p.region && regionName(p.region)].filter(Boolean).map(x => `<span class="chip ghost">${esc(x)}</span>`).join('')).join('<span class="sep">+</span>');
+    [p.repeat ? '↻ ' + repeatText(p.repeat, p.date) : p.date && fmtDay(p.date), p.time && fmtTime(p.time), p.region && regionName(p.region)].filter(Boolean).map(x => `<span class="chip ghost">${esc(x)}</span>`).join('')).join('<span class="sep">+</span>');
 }
 function quickAdd() {
   const v = $('qa').value.trim();
   if (!v) return;
   const items = sortInput(v, now());
-  for (const d of items) state.items.push({ id: uid(), title: d.title, type: d.type, region: d.region, date: d.date, time: d.time, notes: '', done: false, created: Date.now() });
+  for (const d of items) state.items.push({ id: uid(), title: d.title, type: d.type, region: d.region, date: d.date, time: d.time, notes: '', done: false, created: Date.now(), ...(d.repeat ? { repeat: d.repeat, hits: {} } : {}) });
   $('qa').value = ''; quickPreview();
   pickBonus(state, tday());
   blip();
@@ -207,7 +216,7 @@ function renderAdd() {
   $('drafts-head').textContent = `Sorted into ${drafts.length} item${drafts.length === 1 ? '' : 's'}`;
   $('drafts').innerHTML = drafts.map((d, i) => `<div class="box ${d.flags.length || d.type === 'review' ? 'hot' : ''}" data-draft="${i}">
       <div class="row"><button type="button" class="grow" data-act="draft-edit"><div class="ttl">${esc(d.title)}</div></button><span class="chip ${d.type === 'main' ? 'main' : ''}">${esc(TYPES[d.type])}</span></div>
-      <div class="row meta"><span>${d.date ? esc(fmtDay(d.date)) + (d.time ? ' · ' + (d.type === 'main' ? 'due ' : '') + esc(fmtTime(d.time)) : ' · all day') : 'No deadline'}</span><span>${esc(regionName(d.region))}</span></div>
+      <div class="row meta"><span>${d.repeat ? '↻ ' + esc(repeatText(d.repeat, d.date)) + (d.time ? ' · ' + esc(fmtTime(d.time)) : '') : d.date ? esc(fmtDay(d.date)) + (d.time ? ' · ' + (d.type === 'main' ? 'due ' : '') + esc(fmtTime(d.time)) : ' · all day') : 'No deadline'}</span><span>${esc(regionName(d.region))}</span></div>
       ${d.flags.map(f => `<div class="flag">${esc(f)}</div>`).join('')}
       <div class="btns" style="margin-top:8px"><button type="button" class="btn" data-act="draft-edit" style="min-height:32px;padding:4px 10px">Edit</button><button type="button" class="btn" data-act="draft-drop" style="min-height:32px;padding:4px 10px">Remove</button></div>
     </div>`).join('');
@@ -224,7 +233,7 @@ function renderCal() {
   $('cal-title').textContent = `${MONTHS_LONG[d.getMonth()]} ${d.getFullYear()}`;
   $('v-week').classList.toggle('on', ui.calView === 'week');
   $('v-month').classList.toggle('on', ui.calView === 'month');
-  const count = k => state.items.filter(i => i.date === k && i.type !== 'review').length;
+  const count = k => itemsOn(state, k).length;
   let days;
   if (ui.calView === 'week') {
     const ws = weekStart(sel);
@@ -237,7 +246,7 @@ function renderCal() {
   }
   $('cal-grid').classList.toggle('wk', ui.calView === 'week');
   const evs = k => {
-    const its = state.items.filter(i => i.date === k && i.type !== 'review').sort(byTime);
+    const its = itemsOn(state, k).sort(byTime);
     const max = ui.calView === 'week' ? 12 : 3;
     return `<span class="evs">${its.slice(0, max).map(i => `<span class="${i.type === 'main' || i.type === 'side' ? 'q' : ''} ${i.done ? 'x' : ''}">${i.time ? esc(fmtTime(i.time).replace(':00', '').replace(' ', '').toLowerCase()) + ' ' : ''}${esc(i.title)}</span>`).join('')}${its.length > max ? `<em>+${its.length - max} more</em>` : ''}</span>`;
   };
@@ -249,9 +258,9 @@ function renderCal() {
       ${ui.calView === 'week' ? `<small>${dowName(k)}</small>` : ''}<b>${dd.getDate()}</b><div class="dots">${'<i></i>'.repeat(Math.min(n, 3))}</div>${evs(k)}</button>`;
   }).join('');
   const wk = weekStart(sel);
-  const weekCount = state.items.filter(i => i.date >= wk && i.date <= addDays(wk, 6) && i.type !== 'review').length;
+  const weekCount = [0, 1, 2, 3, 4, 5, 6].reduce((a, n) => a + count(addDays(wk, n)), 0);
   $('cal-sub').textContent = `${weekCount} items this week · ${remoteName() ? 'synced' : 'saved on this device'}`;
-  const its = state.items.filter(i => i.date === sel && i.type !== 'review').sort(byTime);
+  const its = itemsOn(state, sel).sort(byTime);
   $('ag-head').textContent = `${fmtDay(sel)}`;
   $('ag-count').textContent = `${its.length} item${its.length === 1 ? '' : 's'}`;
   let html = its.map(i => `<div class="agenda"><div class="t">${i.time ? esc(fmtTime(i.time).replace(' ', '\u00a0')) : 'All day'}</div>${itemRow(i, { cls: (i.type === 'main' || i.type === 'side') ? 'q' : '' })}</div>`).join('');
@@ -276,6 +285,26 @@ function renderData() {
     return `<div class="reg"><span>${esc(g.name)}</span><div class="bar"><i style="width:${g.pct ?? 0}%"></i></div><em>${note}</em></div>`;
   }).join('');
   $('rep-note').textContent = weekNote(r);
+  const day = r.day;
+  const rows = [
+    ...state.items.filter(i => i.repeat && i.date <= day).map(it => {
+      const t = track(it, day);
+      return { id: it.id, title: it.title, sub: repeatText(it.repeat, it.date), t,
+        cells: grid(d => occursOn(it.repeat, it.date, d), d => !!it.hits?.[d], day, 12) };
+    }),
+    ...state.habits.map(h => {
+      const set = new Set(h.days);
+      let streak = 0; for (let d = set.has(day) ? day : addDays(day, -1); set.has(d); d = addDays(d, -1)) streak++;
+      const last30 = h.days.filter(d => d > addDays(day, -30)).length;
+      return { hid: h.id, title: h.perk, sub: `Habit: ${h.name} · ${Math.min(h.days.length, RULES.perkDays)}/${RULES.perkDays} toward the perk`, t: { streak, pct: null, n30: last30 },
+        cells: grid(() => false, d => set.has(d), day, 12) };
+    }),
+  ];
+  $('track-list').innerHTML = rows.length ? rows.map(x => `<div class="trk" ${x.id ? `data-id="${esc(x.id)}"` : ''}>
+      <div class="row"><button type="button" class="grow" ${x.id ? 'data-act="edit"' : ''}><div class="ttl">${esc(x.title)}</div><div class="meta">${esc(x.sub)}</div></button>
+      <div class="trk-n"><b>${x.t.streak}</b><span>in a row</span></div><div class="trk-n"><b>${x.t.pct != null ? x.t.pct + '%' : x.t.n30 ?? '—'}</b><span>${x.t.pct != null ? '30 days' : 'last 30'}</span></div></div>
+      ${gridHtml(x.cells, `${x.title}: last 12 weeks`)}</div>`).join('')
+    : empty('Nothing repeating yet. Type something like “gym every mon wed fri 6am” or “take out trash every other week”, or pick Repeat when you add an item.');
 }
 
 function weekNote(r) {
@@ -350,7 +379,7 @@ function render() {
 function renderChrome() {
   const day = tday(), s = state.stats;
   const open = state.items.filter(i => !i.done && (i.type === 'main' || i.type === 'side'));
-  const next = state.items.filter(i => i.type === 'main' && !i.done && i.date >= day).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))[0];
+  const next = state.items.filter(i => i.type === 'main' && !i.repeat && !i.done && i.date >= day).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))[0];
   const late = state.items.filter(i => isOverdue(i, day)).length;
   const facts = [
     next ? `Next main quest: ${next.title}, ${next.date === day ? 'today' : fmtDay(next.date).toLowerCase()} at ${fmtTime(next.time) || 'end of day'}.` : 'No main quests on the board. Quiet day at the outpost.',
@@ -389,9 +418,11 @@ function editSheet(it, { isNew = false, isDraft = false } = {}, onSave, onDelete
     <div class="grid2">
       <label class="f"><span class="lbl">Type</span><select name="type" id="e-type">${types}</select></label>
       <label class="f"><span class="lbl">Region</span><select name="region" id="e-region"><option value="">Unsorted</option>${regs}</select></label>
-      <label class="f"><span class="lbl">Date</span><input type="date" name="date" id="e-date" value="${esc(it.date || '')}"></label>
+      <label class="f"><span class="lbl" id="e-date-l">${it.repeat ? 'Starts' : 'Date'}</span><input type="date" name="date" id="e-date" value="${esc(it.date || '')}"></label>
       <label class="f"><span class="lbl">Time</span><input type="time" name="time" id="e-time" value="${esc(it.time || '')}"></label>
     </div>
+    ${repeatFields(it)}
+    ${it.repeat && it.hits && !isDraft ? historyBlock(it) : ''}
     <label class="f"><span class="lbl">Notes</span><textarea name="notes" id="e-notes" style="min-height:70px;border-color:var(--c3)">${esc(it.notes || '')}</textarea></label>
     <div class="btns"><button class="btn pri wide" value="save">Save</button>${onDelete ? '<button class="btn" value="delete" formnovalidate>Delete</button>' : ''}<button class="btn" value="cancel" formnovalidate>Cancel</button></div>`,
   (v, d) => {
@@ -400,15 +431,99 @@ function editSheet(it, { isNew = false, isDraft = false } = {}, onSave, onDelete
     let title = d.title.trim() || it.title;
     const p = parseChunk(title, now());
     if ((p.date || p.time) && (p.date || null) === (d.date || null) && (!p.time || p.time === d.time)) title = p.title;
-    onSave({ title, type: d.type, region: d.region || null, date: d.date || null, time: d.time || null, notes: d.notes.trim() });
+    const repeat = readRepeat(d.date || tday());
+    onSave({ title, type: d.type, region: d.region || null, date: (repeat && !d.date) ? tday() : d.date || null, time: d.time || null, notes: d.notes.trim(), repeat });
   });
+  wireRepeat();
   liveFill(isNew);
+}
+
+// ---------- repeat picker ----------
+const PRESETS = {
+  none: null,
+  day: { freq: 'day', every: 1 },
+  weekdays: { freq: 'week', every: 1, days: [1, 2, 3, 4, 5] },
+  week: { freq: 'week', every: 1 },
+  week2: { freq: 'week', every: 2 },
+  month: { freq: 'month', every: 1 },
+  year: { freq: 'year', every: 1 },
+};
+function presetOf(r) {
+  if (!r) return 'none';
+  const k = Object.keys(PRESETS).find(k => {
+    const p = PRESETS[k];
+    return p && p.freq === r.freq && p.every === r.every && (!p.days || (r.days || []).join() === p.days.join()) && (p.days || r.freq !== 'week' || (r.days || []).length === 1);
+  });
+  return k || 'custom';
+}
+function repeatFields(it) {
+  const r = it.repeat, start = it.date ? fromKey(it.date) : new Date();
+  const days = r?.days?.length ? r.days : [start.getDay()];
+  const opt = (v, t) => `<option value="${v}" ${presetOf(r) === v ? 'selected' : ''}>${t}</option>`;
+  return `<div class="rep">
+    <label class="f"><span class="lbl">Repeat</span><select id="e-rep" aria-label="Repeat">
+      ${opt('none', 'Does not repeat')}${opt('day', 'Every day')}${opt('weekdays', 'Weekdays (Mon–Fri)')}${opt('week', 'Every week')}${opt('week2', 'Every other week')}${opt('month', 'Every month')}${opt('year', 'Every year')}${opt('custom', 'Custom…')}
+    </select></label>
+    <div id="rep-box" class="${r ? '' : 'hide'}">
+      <div class="rep-row"><span>Every</span><input type="number" id="e-every" min="1" max="99" value="${r?.every || 1}" aria-label="Repeat every"><select id="e-freq" aria-label="Repeat unit">${['day', 'week', 'month', 'year'].map(f => `<option value="${f}" ${(r?.freq || 'week') === f ? 'selected' : ''}>${f}s</option>`).join('')}</select></div>
+      <div class="rep-days ${(r?.freq || 'week') === 'week' ? '' : 'hide'}" id="rep-days" role="group" aria-label="On these days">${[1, 2, 3, 4, 5, 6, 0].map(d => `<label class="rd"><input type="checkbox" name="rd" value="${d}" ${days.includes(d) ? 'checked' : ''}><span>${'SMTWTFS'[d]}</span></label>`).join('')}</div>
+      <label class="f rep-end"><span class="lbl">Ends (optional)</span><input type="date" id="e-end" value="${esc(r?.end || '')}"></label>
+      <div class="meta" id="rep-say"></div>
+    </div>
+  </div>`;
+}
+function readRepeat(startDay) {
+  if (!$('e-rep') || $('e-rep').value === 'none') return null;
+  const days = [...form.querySelectorAll('[name=rd]:checked')].map(x => +x.value);
+  return cleanRule({ freq: $('e-freq').value, every: $('e-every').value, days, end: $('e-end').value || null }, startDay);
+}
+function setRepeatFields(rule, startDay) {
+  $('e-rep').value = presetOf(rule);
+  $('rep-box').classList.toggle('hide', !rule);
+  if (!rule) return;
+  $('e-every').value = rule.every; $('e-freq').value = rule.freq;
+  const days = rule.days?.length ? rule.days : [fromKey(startDay || tday()).getDay()];
+  form.querySelectorAll('[name=rd]').forEach(x => { x.checked = days.includes(+x.value); });
+  $('rep-days').classList.toggle('hide', rule.freq !== 'week');
+}
+function wireRepeat() {
+  const say = () => {
+    const r = readRepeat($('e-date').value || tday());
+    $('e-date-l').textContent = r ? 'Starts' : 'Date';
+    $('rep-say').textContent = r ? `${repeatText(r, $('e-date').value || tday())}.` + (r && $('e-date').value && !occursOn(r, $('e-date').value, $('e-date').value) ? ' Starts on the first matching day.' : '') : '';
+  };
+  $('e-rep').addEventListener('change', () => {
+    const v = $('e-rep').value;
+    if (v === 'custom') { $('rep-box').classList.remove('hide'); }
+    else setRepeatFields(PRESETS[v] && cleanRule(PRESETS[v], $('e-date').value || tday()), $('e-date').value);
+    say();
+  });
+  for (const id of ['e-every', 'e-freq', 'e-end', 'e-date']) $(id).addEventListener('input', () => {
+    if (id === 'e-freq') $('rep-days').classList.toggle('hide', $('e-freq').value !== 'week');
+    if (id !== 'e-date' && id !== 'e-end') $('e-rep').value = presetOf(readRepeat($('e-date').value || tday()));
+    say();
+  });
+  $('rep-days').addEventListener('change', () => { $('e-rep').value = presetOf(readRepeat($('e-date').value || tday())); say(); });
+  say();
+}
+
+// ---------- long-term record ----------
+function gridHtml(cells, label) {
+  const tip = { done: 'done', miss: 'missed', off: 'not scheduled', today: 'due today', future: '' };
+  return `<div class="hgrid" role="img" aria-label="${esc(label)}">${cells.map(c => `<i class="${c.s}" title="${esc(fmtDay(c.d))}${tip[c.s] ? ': ' + tip[c.s] : ''}"></i>`).join('')}</div>`;
+}
+function historyBlock(it) {
+  const day = tday(), t = track(it, day);
+  const cells = grid(d => occursOn(it.repeat, it.date, d), d => !!it.hits?.[d], day, 16);
+  return `<div class="hist"><div class="row"><span class="lbl">Last 16 weeks</span><span class="meta">${t.total} done in all</span></div>
+    ${gridHtml(cells, `${it.title}: last 16 weeks`)}
+    <div class="hstats"><div><b>${t.streak}</b><span>in a row</span></div><div><b>${t.best}</b><span>best run</span></div><div><b>${t.pct ?? '—'}${t.pct != null ? '%' : ''}</b><span>last 30 days</span></div></div></div>`;
 }
 
 // Fill date, time (and for new items type and region) as you type the title.
 function liveFill(isNew) {
   const title = $('e-title'), touched = new Set();
-  for (const id of ['e-type', 'e-region', 'e-date', 'e-time']) $(id).addEventListener('input', () => touched.add(id));
+  for (const id of ['e-type', 'e-region', 'e-date', 'e-time', 'e-rep']) $(id).addEventListener('input', () => touched.add(id));
   const hint = document.createElement('div');
   hint.className = 'meta detect';
   title.closest('label').after(hint);
@@ -418,7 +533,8 @@ function liveFill(isNew) {
     if (p.date) set('e-date', p.date);
     if (p.time) set('e-time', p.time);
     if (isNew && p.type !== 'review') { set('e-type', p.type); if (p.region) set('e-region', p.region); }
-    hint.textContent = p.date || p.time ? `Detected: ${[p.date && fmtDay(p.date), p.time && fmtTime(p.time), isNew && p.type !== 'review' && TYPES[p.type]].filter(Boolean).join(' · ')}` : '';
+    if (p.repeat && !touched.has('e-rep')) { setRepeatFields(p.repeat, p.date); $('e-rep').dispatchEvent(new Event('change')); setRepeatFields(p.repeat, p.date); }
+    hint.textContent = p.date || p.time ? `Detected: ${[p.repeat && repeatText(p.repeat, p.date), p.date && fmtDay(p.date), p.time && fmtTime(p.time), isNew && p.type !== 'review' && TYPES[p.type]].filter(Boolean).join(' · ')}` : '';
   };
   title.addEventListener('input', run);
   if (isNew) run();
@@ -476,13 +592,15 @@ document.addEventListener('click', e => {
     case 'done': {
       if (!it) return;
       if (it.type === 'review') { toast('Sort it first: tap the title'); return; }
+      const occ = row.dataset.occ || null;
+      if (occ && occ > tday()) { toast('That day hasn’t come yet'); return; }
       const box = btn.getBoundingClientRect();
-      const r = complete(state, it.id, now());
+      const r = complete(state, it.id, now(), occ);
       blip(!!r);
       commit(r ? rewardText(r) : 'Marked not done');
       if (r) {
         burst(box.left + box.width / 2, box.top, `+${r.xp} XP`);
-        document.querySelector(`.screen.on [data-id="${CSS.escape(it.id)}"]`)?.classList.add('pop');
+        document.querySelector(`.screen.on [data-id="${CSS.escape(it.id)}"]${occ ? `[data-occ="${occ}"]` : ''}`)?.classList.add('pop');
       }
       break;
     }
@@ -491,7 +609,8 @@ document.addEventListener('click', e => {
       editSheet(it, {}, patch => {
         // moving a missed quest to a new date gives it a fresh deadline
         if (patch.date !== it.date && (!patch.date || patch.date >= tday())) it.penalized = null;
-        Object.assign(it, patch); pickBonus(state, tday()); commit('Saved');
+        if (patch.repeat) { it.hits ||= {}; it.done = false; it.doneDay = null; } else delete it.repeat;
+        Object.assign(it, patch); if (!patch.repeat) delete it.repeat; pickBonus(state, tday()); commit('Saved');
       },
         () => { state.items = state.items.filter(i => i !== it); commit('Deleted'); });
       break;
@@ -590,14 +709,15 @@ document.addEventListener('keydown', e => {
 });
 $('confirm-all').onclick = () => {
   const n = drafts.length;
-  for (const d of drafts) state.items.push({ id: uid(), title: d.title, type: d.type, region: d.region, date: d.date, time: d.time, notes: d.notes || '', done: false, created: Date.now() });
+  for (const d of drafts) state.items.push({ id: uid(), title: d.title, type: d.type, region: d.region, date: d.date, time: d.time, notes: d.notes || '', done: false, created: Date.now(), ...(d.repeat ? { repeat: d.repeat, hits: {} } : {}) });
   drafts = []; draftsTouched = false; $('cap-text').value = '';
   pickBonus(state, tday());
   blip(); commit(`${n} item${n === 1 ? '' : 's'} filed`);
 };
 $('discard').onclick = () => { drafts = []; renderAdd(); };
 $('cap-manual').onclick = () => editSheet({ title: '', type: 'main', region: 'work', date: tday(), time: '17:00' }, { isNew: true }, patch => {
-  state.items.push({ id: uid(), ...patch, done: false, created: Date.now() });
+  if (!patch.repeat) delete patch.repeat;
+  state.items.push({ id: uid(), ...patch, done: false, created: Date.now(), ...(patch.repeat ? { hits: {} } : {}) });
   if (patch.type === 'side') pickBonus(state, tday());
   commit('Filed');
 });
@@ -681,6 +801,15 @@ function loadDemo() {
   add('Return the library book', 'side', 'self', null, null);
   add('Clean out the garage', 'side', 'home', null, null);
   add('Gift for Sam’s birthday', 'review', null, null, null);
+  // repeating tasks with ~10 weeks of history
+  const rep = (title, type, region, time, rule, skip) => {
+    const start = addDays(d, -70), it = add(title, type, region, start, time);
+    it.repeat = cleanRule(rule, start); it.hits = {};
+    for (let k = start, n = 0; k < d; k = addDays(k, 1)) if (occursOn(it.repeat, start, k) && !skip(n++)) it.hits[k] = { at: Date.now(), r: RULES.reward[type] };
+  };
+  rep('Gym', 'main', 'health', '06:30', { freq: 'week', every: 1, days: [1, 3, 5] }, n => n % 7 === 3 || n === 28);
+  rep('Take out the trash', 'reminder', 'home', '20:00', { freq: 'week', every: 2, days: [0] }, () => false);
+  rep('Read 20 minutes', 'side', 'self', null, { freq: 'day', every: 1 }, n => n % 5 === 2 || (n > 40 && n < 44));
   for (let i = 0; i < 7; i++) {
     const k = addDays(ws, i);
     if (k < d) {
@@ -734,7 +863,7 @@ save(state);
   const lv = levelInfo(state.stats.xp), d = tday();
   const due = state.items.filter(i => i.type === 'main' && !i.done && i.date && i.date <= d).length;
   boot([
-    'OUTPOST OS v0.6  ·  PERSONAL TERMINAL',
+    'OUTPOST OS v0.7  ·  PERSONAL TERMINAL',
     '(C) 2026 OUTPOST COUNCIL. NO WARRANTY. MAYBE SOME.',
     '',
     `> MEMORY CHECK ............ OK`,

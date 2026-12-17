@@ -172,3 +172,6 @@ nav.tabs a:active{transform:scale(.95)}
 .qpop{animation:popin .16s cubic-bezier(.2,.8,.2,1)}
 @keyframes popin{from{opacity:0;transform:translateY(-4px) scale(.98)}}
 @media(prefers-reduced-motion:reduce){.ripple{display:none}}
+.item.found{animation:found 1.6s ease-out}
+@keyframes found{0%,30%{box-shadow:0 0 0 3px var(--rc,var(--c)),0 8px 24px rgba(0,0,0,.12);transform:scale(1.015)}100%{transform:none}}
+#toast .go{margin-left:-4px}

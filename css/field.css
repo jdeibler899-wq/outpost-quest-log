@@ -8,8 +8,11 @@
   --mono:'IBM Plex Mono',ui-monospace,Menlo,monospace;
   --head:'Space Grotesk',system-ui,sans-serif;
   --sans:'Inter',system-ui,-apple-system,sans-serif;
-  --card:0 1px 2px rgba(22,32,26,.06),0 8px 24px rgba(22,32,26,.05);
-  --lift:0 2px 4px rgba(22,32,26,.07),0 14px 32px rgba(22,32,26,.09);
+  --on:#FFFFFF; --on2:#B8C2BC; --sunk:#F7F5F0; --line:#B9BFB8; --ph:#8F978F; --pri-hover:#2A3830;
+  --nav:rgba(255,255,255,.88); --miss:#F3D2B3; --off:#ECE9E0; --bars:#CFE3D4; --sh:22,32,26;
+  --card:0 1px 2px rgba(var(--sh),.06),0 8px 24px rgba(var(--sh),.05);
+  --lift:0 2px 4px rgba(var(--sh),.07),0 14px 32px rgba(var(--sh),.09);
+  --hi-bg:var(--c); --hi:var(--lime); --lime-ink:var(--c); --nav-ico:var(--lime);
   color-scheme:light;
 }
 :root[data-skin=field] body{background:var(--bg);font:15px/1.5 var(--sans);color:var(--c)}
@@ -33,7 +36,7 @@
 /* header */
 :root[data-skin=field] header.top{border-bottom:0;padding-bottom:6px;background:var(--bg)}
 :root[data-skin=field] #stat-level,:root[data-skin=field] #stat-scrip{font-size:13px;color:var(--c2)}
-:root[data-skin=field] .rank{border:0;background:var(--c);color:var(--lime);border-radius:999px;padding:3px 10px;font:500 12px var(--mono)}
+:root[data-skin=field] .rank{border:0;background:var(--hi-bg);color:var(--hi);border-radius:999px;padding:3px 10px;font:500 12px var(--mono)}
 
 /* cards */
 :root[data-skin=field] :is(.box,.perk,.toggles,.theme,.empty){background:var(--panel);border:1px solid transparent;border-radius:20px;box-shadow:var(--card)}
@@ -46,41 +49,41 @@
 /* quest rows */
 :root[data-skin=field] .list{gap:10px}
 :root[data-skin=field] .item{background:var(--panel);border:1px solid transparent;border-radius:16px;padding:12px 14px;box-shadow:var(--card)}
-:root[data-skin=field] .item.done{background:rgba(255,255,255,.55);box-shadow:none;border-color:var(--c4)}
+:root[data-skin=field] .item.done{background:color-mix(in srgb,var(--panel) 55%,transparent);box-shadow:none;border-color:var(--c4)}
 :root[data-skin=field] .item.done .ttl{color:var(--c2)}
 :root[data-skin=field] .item.late{border:1px dashed var(--warn)}
 :root[data-skin=field] .item.late .when{color:var(--warn)}
 :root[data-skin=field] .item.arm{border-color:var(--acc);background:var(--acc-bg)}
 @media(hover:hover){:root[data-skin=field] .item:hover{transform:translateY(-1px);box-shadow:var(--lift)}}
-:root[data-skin=field] .chk{width:28px;height:28px;border-radius:50%;border:2px solid #B9BFB8}
+:root[data-skin=field] .chk{width:28px;height:28px;border-radius:50%;border:2px solid var(--line)}
 :root[data-skin=field] .chk:hover{border-color:var(--acc)}
 :root[data-skin=field] .done .chk{background:var(--lime);border-color:var(--lime)}
-:root[data-skin=field] .chk svg{stroke:var(--c)}
+:root[data-skin=field] .chk svg{stroke:var(--lime-ink)}
 
 /* chips, buttons, pills */
 :root[data-skin=field] .chip{border:0;border-radius:999px;padding:3px 10px;font:500 12px var(--sans);background:var(--acc-bg);color:var(--acc);letter-spacing:0}
-:root[data-skin=field] .chip.main{background:var(--c);color:var(--lime)}
+:root[data-skin=field] .chip.main{background:var(--hi-bg);color:var(--hi)}
 :root[data-skin=field] .chip.ghost{background:transparent;border:1px solid var(--c3);color:var(--c2)}
 :root[data-skin=field] .btn{border:1px solid var(--c3);border-radius:12px;background:var(--panel);color:var(--c);font:500 14px var(--sans);letter-spacing:0;padding:8px 14px;min-height:42px}
 :root[data-skin=field] .btn:hover{border-color:var(--c)}
-:root[data-skin=field] .btn.pri,:root[data-skin=field] .btn.on{background:var(--c);border-color:var(--c);color:#fff;font-weight:600}
-:root[data-skin=field] .btn.pri:hover{background:#2A3830}
+:root[data-skin=field] .btn.pri,:root[data-skin=field] .btn.on{background:var(--c);border-color:var(--c);color:var(--on);font-weight:600}
+:root[data-skin=field] .btn.pri:hover{background:var(--pri-hover)}
 :root[data-skin=field] .btn.out{border-color:var(--c3);color:var(--c)}
 :root[data-skin=field] .btn.wide{font:600 15px var(--sans);letter-spacing:0;padding:12px 0}
 :root[data-skin=field] .pill{border:1px solid var(--c3);border-radius:999px;background:var(--panel);color:var(--c2);font:500 13px var(--sans)}
-:root[data-skin=field] .pill.on{background:var(--acc);border-color:var(--acc);color:#fff}
-:root[data-skin=field] .mic.live{background:var(--warn);border-color:var(--warn);color:#fff}
+:root[data-skin=field] .pill.on{background:var(--acc);border-color:var(--acc);color:var(--on)}
+:root[data-skin=field] .mic.live{background:var(--warn);border-color:var(--warn);color:var(--on)}
 
 /* forms */
 :root[data-skin=field] :is(textarea,input[type=text],input[type=date],input[type=time],select){background:var(--panel);border:1px solid var(--c3);border-radius:12px;color:var(--c);font-family:var(--sans)}
-:root[data-skin=field] :is(textarea,input,select):focus{outline:none;border-color:var(--acc);box-shadow:0 0 0 3px rgba(27,107,68,.15)}
+:root[data-skin=field] :is(textarea,input,select):focus{outline:none;border-color:var(--acc);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 18%,transparent)}
 :root[data-skin=field] textarea{border-color:var(--c3);border-radius:16px;padding:14px 16px;box-shadow:var(--card)}
-:root[data-skin=field] input[type=date],:root[data-skin=field] input[type=time]{color-scheme:light}
-:root[data-skin=field] ::placeholder{color:#8F978F}
+:root[data-skin=field] input[type=date],:root[data-skin=field] input[type=time]{color-scheme:inherit}
+:root[data-skin=field] ::placeholder{color:var(--ph)}
 
 /* quick add */
 :root[data-skin=field] .qa-in{background:var(--panel);border:1px solid transparent;border-radius:18px;padding:6px 6px 6px 18px;box-shadow:var(--card)}
-:root[data-skin=field] .qa-in:focus-within{border-color:var(--acc);box-shadow:0 0 0 4px rgba(27,107,68,.12),var(--card)}
+:root[data-skin=field] .qa-in:focus-within{border-color:var(--acc);box-shadow:0 0 0 4px color-mix(in srgb,var(--acc) 14%,transparent),var(--card)}
 :root[data-skin=field] .qa-in span{font:600 20px var(--sans);color:var(--acc)}
 :root[data-skin=field] .qa-in input{border:0;box-shadow:none;background:transparent;padding:12px 0}
 :root[data-skin=field] .qa-in input:focus{box-shadow:none}
@@ -104,8 +107,8 @@
 :root[data-skin=field] .perks{gap:12px}
 :root[data-skin=field] .perk{padding:16px;color:var(--c)}
 :root[data-skin=field] .perk.today{border-color:var(--acc)}
-:root[data-skin=field] .perk.earned{background:var(--c);color:#fff}
-:root[data-skin=field] .perk.earned .meta{color:#B8C2BC}
+:root[data-skin=field] .perk.earned{background:var(--c);color:var(--on)}
+:root[data-skin=field] .perk.earned .meta{color:var(--on2)}
 :root[data-skin=field] .perk .ttl{font:600 17px var(--head)}
 
 /* calendar */
@@ -113,21 +116,21 @@
 :root[data-skin=field] .day b{font:700 20px/1.1 var(--head)}
 :root[data-skin=field] .day small{font:500 11px var(--mono);color:var(--c2);letter-spacing:.06em}
 :root[data-skin=field] .day.today:not(.sel){border-color:var(--acc)}
-:root[data-skin=field] .day.sel{background:var(--c);color:#fff;border-color:var(--c)}
-:root[data-skin=field] .day.sel small{color:#B8C2BC}
+:root[data-skin=field] .day.sel{background:var(--c);color:var(--on);border-color:var(--c)}
+:root[data-skin=field] .day.sel small{color:var(--on2)}
 :root[data-skin=field] .dots i{border-radius:50%;background:var(--acc)}
 :root[data-skin=field] .day.sel .dots i{background:var(--lime)}
 :root[data-skin=field] .agenda .t{font:500 12px var(--mono)}
 :root[data-skin=field] .agenda .item{border-left:4px solid var(--c3)}
 :root[data-skin=field] .agenda .item.q{background:var(--panel);color:var(--c);border-left-color:var(--acc)}
 :root[data-skin=field] .agenda .item.q .when,:root[data-skin=field] .agenda .item.q .meta{color:var(--c2)}
-:root[data-skin=field] .agenda .item.q .chk{border-color:#B9BFB8}
+:root[data-skin=field] .agenda .item.q .chk{border-color:var(--line)}
 :root[data-skin=field] .agenda .item.q.done .chk{background:var(--lime)}
 :root[data-skin=field] .agenda .item.q.done .chk svg{stroke:var(--c)}
 :root[data-skin=field] .endline{border-top:1px dashed var(--c3);font-size:13px}
 
 /* report */
-:root[data-skin=field] .bars i{background:#CFE3D4;border-radius:6px 6px 2px 2px}
+:root[data-skin=field] .bars i{background:var(--bars);border-radius:6px 6px 2px 2px}
 :root[data-skin=field] .bars i.now{background:var(--acc)}
 :root[data-skin=field] .bars i.none{border:1px dashed var(--c3)}
 :root[data-skin=field] .bars>div{font:500 11px var(--mono)}
@@ -135,12 +138,12 @@
 :root[data-skin=field] .stat3 span{font:500 11px var(--mono);text-transform:uppercase;letter-spacing:.1em}
 :root[data-skin=field] .reg{font-size:14px}
 :root[data-skin=field] .reg em{font:500 12px var(--mono)}
-:root[data-skin=field] #s-data .box.hot{background:var(--c);color:#fff;border-color:var(--c)}
+:root[data-skin=field] #s-data .box.hot{background:var(--c);color:var(--on);border-color:var(--c)}
 :root[data-skin=field] #s-data .box.hot .lbl{color:var(--lime)!important}
-:root[data-skin=field] #s-data .box.hot .note{color:#E4EAE6}
-:root[data-skin=field] #s-data .box.hot .meta,:root[data-skin=field] #s-data .box.hot .meta a{color:#B8C2BC!important}
-:root[data-skin=field] #s-data .box.hot .btn.pri{background:var(--lime);border-color:var(--lime);color:var(--c)}
-:root[data-skin=field] #s-data .box.hot .btn:not(.pri){background:transparent;color:#fff;border-color:#4A5A50}
+:root[data-skin=field] #s-data .box.hot .note{color:var(--on)}
+:root[data-skin=field] #s-data .box.hot .meta,:root[data-skin=field] #s-data .box.hot .meta a{color:var(--on2)!important}
+:root[data-skin=field] #s-data .box.hot .btn.pri{background:var(--lime);border-color:var(--lime);color:var(--lime-ink)}
+:root[data-skin=field] #s-data .box.hot .btn:not(.pri){background:transparent;color:var(--on);border-color:color-mix(in srgb,var(--on) 30%,transparent)}
 
 /* settings */
 :root[data-skin=field] .toggles{padding:4px 18px}
@@ -149,13 +152,13 @@
 :root[data-skin=field] .theme.on{border-color:var(--acc)}
 :root[data-skin=field] .theme .sw{border-radius:10px;border:0}
 :root[data-skin=field] .theme .sw i{border-radius:2px}
-:root[data-skin=field] .theme[data-theme-id=field] .sw{background:#F2F0E9;box-shadow:inset 0 0 0 1px var(--c3)}
+:root[data-skin=field] .theme[data-theme-id=field] .sw{background:var(--tbg);box-shadow:inset 0 0 0 1px var(--c3)}
 :root[data-skin=field] .theme .ttl{color:var(--c)}
 :root[data-skin=field] .theme .lbl{color:var(--acc)!important}
 :root[data-skin=field] details summary{list-style-position:inside}
 
 /* navigation: bottom bar on phones */
-:root[data-skin=field] nav.tabs{background:rgba(255,255,255,.88);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--c4)}
+:root[data-skin=field] nav.tabs{background:var(--nav);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--c4)}
 :root[data-skin=field] nav.tabs a{color:var(--c2);border-top:0;font:500 11px var(--sans);letter-spacing:0}
 :root[data-skin=field] nav.tabs a[aria-current=page]{color:var(--acc)}
 :root[data-skin=field] nav.tabs svg{stroke-width:1.8}
@@ -163,25 +166,25 @@
 
 /* ticker becomes a quiet radio line */
 :root[data-skin=field] .ticker{background:var(--bg);border-bottom:1px solid var(--c4);font:500 11px var(--mono);letter-spacing:.06em;height:32px}
-:root[data-skin=field] .ticker b{background:var(--c);color:var(--lime);border-radius:999px;padding:2px 9px;font-weight:500}
+:root[data-skin=field] .ticker b{background:var(--hi-bg);color:var(--hi);border-radius:999px;padding:2px 9px;font-weight:500}
 :root[data-skin=field] .ticker .rail span{color:var(--c2)}
 :root[data-skin=field] .ticker .rail span i{color:var(--acc)}
 :root[data-skin=field] .ticker .sig i{background:var(--acc);border-radius:1px}
 
 /* sheets, toast, celebration */
-:root[data-skin=field] dialog{background:var(--panel);color:var(--c);border:0;border-radius:24px;box-shadow:0 24px 60px rgba(22,32,26,.22)}
-:root[data-skin=field] dialog::backdrop{background:rgba(22,32,26,.36);backdrop-filter:blur(3px)}
+:root[data-skin=field] dialog{background:var(--panel);color:var(--c);border:0;border-radius:24px;box-shadow:0 24px 60px rgba(var(--sh),.22)}
+:root[data-skin=field] dialog::backdrop{background:rgba(var(--sh),.36);backdrop-filter:blur(3px)}
 :root[data-skin=field] dialog form{padding:22px}
 :root[data-skin=field] dialog .detect{color:var(--acc);font:500 12px var(--mono)}
-:root[data-skin=field] #toast{background:var(--c);color:#fff;border-radius:14px;padding:11px 16px;font:500 14px var(--sans);letter-spacing:0;box-shadow:var(--lift)}
-:root[data-skin=field] #toast .undo{border:0;background:var(--lime);color:var(--c);border-radius:9px;font:600 13px var(--sans);letter-spacing:0}
-:root[data-skin=field] #toast .undo:hover{background:#D8F78E;color:var(--c)}
-:root[data-skin=field] .float{font:700 18px var(--head);color:var(--acc);text-shadow:0 2px 10px rgba(255,255,255,.9)}
+:root[data-skin=field] #toast{background:var(--c);color:var(--on);border-radius:14px;padding:11px 16px;font:500 14px var(--sans);letter-spacing:0;box-shadow:var(--lift)}
+:root[data-skin=field] #toast .undo{border:0;background:var(--lime);color:var(--lime-ink);border-radius:9px;font:600 13px var(--sans);letter-spacing:0}
+:root[data-skin=field] #toast .undo:hover{background:color-mix(in srgb,var(--lime) 75%,var(--on));color:var(--lime-ink)}
+:root[data-skin=field] .float{font:700 18px var(--head);color:var(--acc);text-shadow:0 2px 10px var(--panel)}
 :root[data-skin=field] .spark{background:var(--acc);border-radius:50%;box-shadow:none}
 :root[data-skin=field] .item.pop{animation-name:popf}
 @keyframes popf{30%{transform:scale(1.02);background:var(--acc-bg)}100%{transform:none}}
-:root[data-skin=field] #banner{background:rgba(22,32,26,.45);backdrop-filter:blur(4px)}
-:root[data-skin=field] #banner .card{background:var(--panel);border:0;border-radius:28px;box-shadow:0 30px 80px rgba(22,32,26,.3)}
+:root[data-skin=field] #banner{background:rgba(var(--sh),.45);backdrop-filter:blur(4px)}
+:root[data-skin=field] #banner .card{background:var(--panel);border:0;border-radius:28px;box-shadow:0 30px 80px rgba(var(--sh),.3)}
 :root[data-skin=field] #banner .k{font:500 12px var(--mono);color:var(--acc)}
 :root[data-skin=field] #banner .t{font:700 clamp(36px,9vw,56px)/1 var(--head);letter-spacing:-.02em;animation:none;color:var(--c)}
 :root[data-skin=field] #banner .s{color:var(--c2)}
@@ -200,9 +203,9 @@
   :root[data-skin=field] nav.tabs .brand{font:700 22px/1 var(--head);letter-spacing:-.01em;padding:0 10px 28px;display:flex;flex-direction:column}
   :root[data-skin=field] nav.tabs .brand small{font:500 11px var(--mono);letter-spacing:.1em;color:var(--c2)}
   :root[data-skin=field] nav.tabs a{border-left:0;border-radius:14px;padding:12px 14px;font:500 15px var(--sans);color:var(--c2)}
-  :root[data-skin=field] nav.tabs a:hover{background:rgba(22,32,26,.05);color:var(--c)}
-  :root[data-skin=field] nav.tabs a[aria-current=page]{background:var(--c);color:#fff}
-  :root[data-skin=field] nav.tabs a[aria-current=page] svg{stroke:var(--lime)}
+  :root[data-skin=field] nav.tabs a:hover{background:rgba(var(--sh),.05);color:var(--c)}
+  :root[data-skin=field] nav.tabs a[aria-current=page]{background:var(--c);color:var(--on)}
+  :root[data-skin=field] nav.tabs a[aria-current=page] svg{stroke:var(--nav-ico)}
   :root[data-skin=field] header.top{padding:32px 40px 12px}
   :root[data-skin=field] h1{font-size:44px}
   :root[data-skin=field] main{padding:20px 40px 56px;max-width:1480px}
@@ -210,7 +213,7 @@
   :root[data-skin=field] #toast{left:calc(50% + 120px)}
   :root[data-skin=field] .day{min-height:104px;padding:10px 12px}
   :root[data-skin=field] .week.wk .day{min-height:240px}
-  :root[data-skin=field] .day .evs span{border-left:3px solid var(--c3);border-radius:4px;color:var(--c);background:#F7F5F0}
+  :root[data-skin=field] .day .evs span{border-left:3px solid var(--c3);border-radius:4px;color:var(--c);background:var(--sunk)}
   :root[data-skin=field] .day .evs span.q{border-left-color:var(--acc);background:var(--acc-bg)}
   :root[data-skin=field] .day.sel{background:var(--panel);color:var(--c);border:2px solid var(--c)}
   :root[data-skin=field] .day.sel small{color:var(--c2)}
@@ -225,17 +228,17 @@
 /* repeats and the long-term record */
 :root[data-skin=field] #rep-box{border-left:3px solid var(--acc-bg);padding-left:14px}
 :root[data-skin=field] .rd span{border-radius:50%;border-color:var(--c3);background:var(--panel);font:600 13px var(--sans)}
-:root[data-skin=field] .rd input:checked+span{background:var(--c);color:var(--lime);border-color:var(--c)}
+:root[data-skin=field] .rd input:checked+span{background:var(--hi-bg);color:var(--hi);border-color:var(--hi-bg)}
 :root[data-skin=field] .hgrid i{border-radius:3px}
 :root[data-skin=field] .hgrid i.done,:root[data-skin=field] .hkey i.done{background:var(--acc)}
-:root[data-skin=field] .hgrid i.miss,:root[data-skin=field] .hkey i.miss{background:#F3D2B3;border:0}
-:root[data-skin=field] .hgrid i.off,:root[data-skin=field] .hkey i.off{background:#ECE9E0;opacity:1}
+:root[data-skin=field] .hgrid i.miss,:root[data-skin=field] .hkey i.miss{background:var(--miss);border:0}
+:root[data-skin=field] .hgrid i.off,:root[data-skin=field] .hkey i.off{background:var(--off);opacity:1}
 :root[data-skin=field] .hgrid i.today{border:2px solid var(--acc);background:transparent}
 :root[data-skin=field] .hkey i{border-radius:3px}
 :root[data-skin=field] .hist{border-top:1px solid var(--c4)}
 :root[data-skin=field] .hstats b,:root[data-skin=field] .trk-n b{font:700 24px/1 var(--head)}
 :root[data-skin=field] .hstats span,:root[data-skin=field] .trk-n span{font:500 10px var(--mono);letter-spacing:.08em;text-transform:uppercase}
-:root[data-skin=field] .hstats>div{background:#F7F5F0;border-radius:12px;padding:10px 4px}
+:root[data-skin=field] .hstats>div{background:var(--sunk);border-radius:12px;padding:10px 4px}
 :root[data-skin=field] .trk{border-top:1px solid var(--c4)}
 :root[data-skin=field] .hkey{font:500 11px var(--mono)}
 :root[data-skin=field] .item.rpt .meta{color:var(--acc)}
@@ -244,30 +247,129 @@
 /* icons, region colors, places, quick-add pickers */
 :root[data-skin=field] .item{border-left:4px solid var(--rc)}
 :root[data-skin=field] .item.late{border-left:4px solid var(--rc)}
-:root[data-skin=field] .ico{border:0;border-radius:12px;background:color-mix(in srgb,var(--rc) 13%,#fff);color:var(--rc)}
+:root[data-skin=field] .ico{border:0;border-radius:12px;background:color-mix(in srgb,var(--rc) 13%,var(--panel));color:var(--rc)}
 :root[data-skin=field] .item.done .ico{opacity:.55}
 :root[data-skin=field] .item.rpt .meta{color:var(--c2)}
 :root[data-skin=field] .place{color:var(--acc);font:500 12px var(--sans)}
 :root[data-skin=field] .chip[data-qa]{border:1px solid var(--c3);background:var(--panel);color:var(--c);font:500 13px var(--sans);padding:4px 10px}
 :root[data-skin=field] .chip[data-qa]:hover{border-color:var(--c)}
-:root[data-skin=field] .chip.main[data-qa]{background:var(--c);color:var(--lime);border-color:var(--c)}
+:root[data-skin=field] .chip.main[data-qa]{background:var(--hi-bg);color:var(--hi);border-color:var(--hi-bg)}
 :root[data-skin=field] .chip.kind[data-qa]{background:var(--acc-bg);color:var(--acc);border-color:transparent}
-:root[data-skin=field] .chip.reg[data-qa]{background:color-mix(in srgb,var(--rc) 12%,#fff);color:var(--rc);border-color:transparent}
+:root[data-skin=field] .chip.reg[data-qa]{background:color-mix(in srgb,var(--rc) 12%,var(--panel));color:var(--rc);border-color:transparent}
 :root[data-skin=field] .qa-t{font:500 12px var(--sans)}
 :root[data-skin=field] .qpop{background:var(--panel);border:0;border-radius:18px;box-shadow:var(--lift)}
 :root[data-skin=field] .reg-pick{border-left-width:4px!important}
 :root[data-skin=field] .regrow{border-left:0;padding:12px 14px;background:var(--panel);border-radius:16px;box-shadow:var(--card)}
 :root[data-skin=field] .regrow input{border-left:4px solid var(--rc)}
-:root[data-skin=field] .sw-dot.on{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--dc)}
+:root[data-skin=field] .sw-dot.on{box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--dc)}
 :root[data-skin=field] .item.pop::after{box-shadow:0 0 0 0 var(--rc)}
 :root[data-skin=field] .ripple{background:var(--c)}
-:root[data-skin=field] .btn.pri .ripple,:root[data-skin=field] nav.tabs a[aria-current=page] .ripple{background:#fff}
+:root[data-skin=field] .btn.pri .ripple,:root[data-skin=field] nav.tabs a[aria-current=page] .ripple{background:var(--on)}
 @media(min-width:960px){
   :root[data-skin=field] .day .evs span{border-left-color:var(--rc)}
-  :root[data-skin=field] .day .evs span.q{border-left-color:var(--rc);background:color-mix(in srgb,var(--rc) 12%,#fff)}
+  :root[data-skin=field] .day .evs span.q{border-left-color:var(--rc);background:color-mix(in srgb,var(--rc) 12%,var(--panel))}
 }
 :root[data-skin=field] .agenda .item,:root[data-skin=field] .agenda .item.q{border-left:4px solid var(--rc)}
 
 /* v0.9.1 places via Apple Maps */
 :root[data-skin=field] .pfind .btn{border-radius:999px}
 :root[data-skin=field] .place.exact{color:var(--acc)}
+
+/* v0.10 color schemes for the Field manual look (data-tone) */
+:root[data-skin=field][data-tone=night]{
+  --c:#E9EEE8; --bg:#0E1310; --panel:#171E19; --c2:#9BA89F; --c3:#2E3931; --c4:#222A24; --soft:#C9D3CB;
+  --acc:#5ED08F; --acc-bg:#1B3325; --lime:#C8F169; --warn:#F09A4A;
+  --on:#0E1310; --on2:#3F4A43; --sunk:#1D2520; --line:#46524A; --ph:#6E7A72; --pri-hover:#C9D3CB;
+  --nav:rgba(14,19,16,.86); --miss:#5A3A1E; --off:#232B26; --bars:#2C5A40; --sh:0,0,0;
+  --hi-bg:var(--acc-bg); --hi:var(--lime); --lime-ink:#10160F; --nav-ico:var(--on);
+  color-scheme:dark;
+}
+:root[data-skin=field][data-tone=desert]{
+  --c:#2A1D12; --bg:#F4ECDF; --panel:#FFFCF6; --c2:#7A6654; --c3:#E2D3BE; --c4:#EDE2D2; --soft:#4A3626;
+  --acc:#B4541A; --acc-bg:#F7E3D3; --lime:#F2C14E; --warn:#C2362B;
+  --on:#FFFCF6; --on2:#D9C6B0; --sunk:#F8F1E6; --line:#CDB9A1; --ph:#A9927A; --pri-hover:#4A3626;
+  --nav:rgba(255,252,246,.88); --miss:#F5C9B8; --off:#EFE6D8; --bars:#F0CDB0; --sh:60,36,16;
+}
+:root[data-skin=field][data-tone=coast]{
+  --c:#12202F; --bg:#EDF2F6; --panel:#FFFFFF; --c2:#5A6B7C; --c3:#D3DDE7; --c4:#E3EAF1; --soft:#2A3B4E;
+  --acc:#1F5FBF; --acc-bg:#E2ECFA; --lime:#8ED8FF; --warn:#D2632A;
+  --on:#FFFFFF; --on2:#B6C4D3; --sunk:#F4F7FA; --line:#B5C2CF; --ph:#8696A6; --pri-hover:#2A3B4E;
+  --nav:rgba(255,255,255,.88); --miss:#F8D3BF; --off:#E7EDF3; --bars:#C7D9F3; --sh:18,32,47;
+}
+:root[data-skin=field][data-tone=bunker]{
+  --c:#EAF0FA; --bg:#0D1526; --panel:#151F35; --c2:#98A6C0; --c3:#2A3753; --c4:#1E2940; --soft:#C9D4E8;
+  --acc:#F2C230; --acc-bg:#2C3045; --lime:#F2C230; --warn:#FF7A59;
+  --on:#0D1526; --on2:#3B4763; --sunk:#1A2540; --line:#4A5775; --ph:#6C7A96; --pri-hover:#C9D4E8;
+  --nav:rgba(13,21,38,.86); --miss:#5B3326; --off:#1F2A42; --bars:#4A4A2E; --sh:0,0,0;
+  --hi-bg:var(--acc-bg); --hi:var(--lime); --lime-ink:#10160F; --nav-ico:var(--on);
+  color-scheme:dark;
+}
+:root[data-skin=field][data-tone=berry]{
+  --c:#25131D; --bg:#F7F0F3; --panel:#FFFFFF; --c2:#7A5E6C; --c3:#E8D6DF; --c4:#F1E5EB; --soft:#43283A;
+  --acc:#B0306A; --acc-bg:#F8E1EC; --lime:#FFC3DC; --warn:#C25A0A;
+  --on:#FFFFFF; --on2:#D8B9C8; --sunk:#FBF6F8; --line:#CDB3C0; --ph:#A68A98; --pri-hover:#43283A;
+  --nav:rgba(255,255,255,.88); --miss:#F6D0B6; --off:#F1E8EC; --bars:#F2C6D9; --sh:37,19,29;
+}
+:root[data-skin=field][data-tone=moss]{
+  --c:#1D2416; --bg:#EEF0E4; --panel:#FBFCF6; --c2:#626B55; --c3:#D5D9C3; --c4:#E4E7D6; --soft:#353E2A;
+  --acc:#5A7D1E; --acc-bg:#E7EFD4; --lime:#E1F07A; --warn:#B9561A;
+  --on:#FBFCF6; --on2:#BCC3AA; --sunk:#F5F6EE; --line:#BDC2A9; --ph:#8E957F; --pri-hover:#353E2A;
+  --nav:rgba(251,252,246,.88); --miss:#F1CFB3; --off:#E8EADD; --bars:#D3E2B4; --sh:29,36,22;
+}
+:root[data-skin=field] body{transition:background-color .35s ease,color .35s ease}
+:root[data-skin=field] .theme .sw{background:var(--tbg,var(--bg))}
+
+/* v0.10 roomier: full width, bigger type and fields */
+:root[data-skin=field] body{font-size:16px}
+:root[data-skin=field] .ttl{font-size:17px}
+:root[data-skin=field] .meta{font-size:14px}
+:root[data-skin=field] .when{font-size:13px}
+:root[data-skin=field] .chip{font-size:13px;padding:4px 11px}
+:root[data-skin=field] .btn{font-size:15px;min-height:46px}
+:root[data-skin=field] .lbl{font-size:12px}
+:root[data-skin=field] :is(textarea,input[type=text],input[type=search],input:not([type]),input[type=date],input[type=time],select){font-size:17px;padding:13px 16px;min-height:52px;border-radius:14px}
+:root[data-skin=field] textarea{font-size:18px;line-height:1.55;padding:16px 18px;min-height:150px}
+:root[data-skin=field] .qa-in{padding:8px 8px 8px 22px;border-radius:22px}
+:root[data-skin=field] .qa-in span{font-size:24px}
+:root[data-skin=field] .qa-in input{font:500 20px/1.3 var(--sans);padding:16px 0;min-height:60px}
+:root[data-skin=field] .qa-in .btn{min-height:52px;padding:0 24px;font-size:16px;border-radius:15px}
+:root[data-skin=field] .item{padding:14px 16px}
+:root[data-skin=field] .chk{width:30px;height:30px}
+@media(max-width:600px){
+  :root[data-skin=field] main{padding-left:14px;padding-right:14px}
+  :root[data-skin=field] header.top{padding-left:16px;padding-right:16px}
+  :root[data-skin=field] .box{padding:16px}
+}
+@media(min-width:960px){
+  :root[data-skin=field] body{font-size:17px}
+  :root[data-skin=field] .ttl{font-size:18px}
+  :root[data-skin=field] main{max-width:none;padding:20px clamp(28px,3vw,56px) 56px}
+  :root[data-skin=field] header.top{padding-left:clamp(28px,3vw,56px);padding-right:clamp(28px,3vw,56px)}
+  :root[data-skin=field] h1{font-size:52px}
+  :root[data-skin=field] main.cols{gap:28px}
+  :root[data-skin=field] .c-add textarea{min-height:320px}
+  :root[data-skin=field] .qa-in input{font-size:22px}
+}
+@media(min-width:1700px){
+  :root[data-skin=field] #app{padding-left:270px}
+  :root[data-skin=field] nav.tabs{width:270px}
+  :root[data-skin=field] main.cols{gap:36px}
+}
+
+/* v0.10 typing: gliding caret and letters that settle in (js/type.js) */
+.st-on{color:transparent!important;caret-color:transparent!important;-webkit-text-fill-color:transparent}
+.st-on::selection{color:transparent;-webkit-text-fill-color:transparent}
+.st-mir{position:absolute;pointer-events:none;overflow:hidden;z-index:3;border-style:solid;border-color:transparent!important;background:transparent!important;box-shadow:none!important;margin:0}
+.st-txt{position:relative;will-change:transform}
+.st-n{display:inline-block;white-space:pre;animation:stin .26s cubic-bezier(.2,.9,.25,1.2) both}
+@keyframes stin{from{opacity:0;transform:translateY(.45em) scale(.7);filter:blur(3px)}60%{opacity:1;filter:blur(0)}}
+.st-car{position:absolute;left:0;top:0;width:2px;border-radius:2px;background:var(--acc,currentColor);transition:transform .11s cubic-bezier(.3,.9,.3,1),height .11s;animation:stblink 1.06s steps(1) .5s infinite}
+.st-car.bump{animation:stbump .2s ease-out, stblink 1.06s steps(1) .5s infinite}
+@keyframes stblink{50%{opacity:0}}
+@keyframes stbump{0%{scale:1 1.35}100%{scale:1 1}}
+.st-car.hide{display:none}
+:root[data-skin=field] .st-car{width:2.5px;box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 16%,transparent)}
+@media (prefers-reduced-motion:reduce){.st-n{animation:none}.st-car{transition:none;animation:none}}
+@media(min-width:960px){
+  :root[data-skin=field] .c-stat{grid-template-columns:minmax(250px,.95fr) minmax(0,1.75fr) minmax(250px,1fr)}
+}

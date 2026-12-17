@@ -140,6 +140,12 @@ tests/rules.test.js    tests
 3. Native iPhone app with Apple Calendar and Reminders sync.
 4. Apple Watch: today's main quests, voice capture, happiness number.
 
+## v0.10: roomier, smooth typing, color schemes
+
+- **Room.** On desktop the content uses the full width (no max width), the Today middle column is wider, and type, buttons and text boxes are bigger everywhere (17–18 px text, 52 px fields, 60 px quick-add box). Phone side margins are slimmer.
+- **Smooth typing** (`js/type.js`): while a text box has focus, an overlay draws its text so new letters settle in and the caret glides and pulses. The real input stays underneath for typing, selection and paste. Respects reduced motion. Optional key click when Sound is on.
+- **Color schemes for the Field manual look**: Night ops (dark), Desert, Coast, Bunker (navy and gold, dark), Berry, Moss. Theme id `field-<tone>` → `data-skin=field data-tone=<tone>`; tones only swap CSS variables in `css/field.css`.
+
 ## v0.9: real places and alerts
 
 - **Places via Apple Maps (v0.9.1).** The place box has a "Find in Apple Maps" button that opens Apple Maps searching for what you typed. Pick the spot there, Share → Copy, and paste back into the place box: the link is saved in `item.geo` (`url`, plus `lat/lon/addr` when the link carries them), so the task opens that exact place. (v0.9's in-app OpenStreetMap search was removed; Justin found it weak.)

@@ -4,6 +4,7 @@ import { RULES, TYPES, newState, levelInfo, missCost, complete, habitCheck, fort
 import { ICONS, iconFor, iconSvg } from './icons.js';
 import { mapsUrl, attachPlaceBox } from './places.js';
 import * as notify from './notify.js';
+import { smoothTyping } from './type.js';
 import { describe as repeatText, track, grid, cleanRule, occursOn } from './repeat.js';
 import { loadLocal, save, adopt, connectRemote, remoteName, syncUser, signIn, signOutSync, firebaseConfig, setFirebaseConfig, syncError, firebaseHandle } from './store.js';
 import { mountInbox, inboxKeyFromHash } from './inbox.js';
@@ -137,7 +138,7 @@ const rewardText = r => [r.xp && `+${r.xp} XP`, r.scrip && `+${r.scrip} scrip`, 
 // ---------- settings → page ----------
 function applySettings() {
   const s = state.settings, root = document.documentElement;
-  root.dataset.skin = s.theme; root.dataset.glow = s.glow; root.dataset.scan = s.scanlines ? 'on' : 'off';
+  const [skin, tone] = s.theme.split('-'); root.dataset.skin = skin; if (tone) root.dataset.tone = tone; else delete root.dataset.tone; root.dataset.glow = s.glow; root.dataset.scan = s.scanlines ? 'on' : 'off';
   const meta = document.querySelector('meta[name=theme-color]');
   if (meta) meta.content = getComputedStyle(root).getPropertyValue('--bg').trim() || '#040806';
 }
@@ -439,7 +440,13 @@ function weekNote(r) {
 
 // ---------- SETUP ----------
 const THEMES = [
-  ['field', 'Field manual', '#1B6B44', 'Light, clean, modern (default)'],
+  ['field', 'Field manual', '#1B6B44', 'Light, clean, modern (default)', '#F2F0E9'],
+  ['field-night', 'Night ops', '#5ED08F', 'Field manual, dark', '#0E1310'],
+  ['field-desert', 'Desert', '#B4541A', 'Sand and rust', '#F4ECDF'],
+  ['field-coast', 'Coast', '#1F5FBF', 'Cool blue and white', '#EDF2F6'],
+  ['field-bunker', 'Bunker', '#F2C230', 'Navy and gold, dark', '#0D1526'],
+  ['field-berry', 'Berry', '#B0306A', 'Soft pink and plum', '#F7F0F3'],
+  ['field-moss', 'Moss', '#5A7D1E', 'Olive and lichen', '#EEF0E4'],
   ['green', 'Classic green', '#35ff85', 'The original terminal glow'],
   ['amber', 'Amber', '#ffb43a', 'Warm and easy at night'],
   ['ice', 'Ice blue', '#4cc9ff', 'Cool and calm'],
@@ -448,7 +455,7 @@ const THEMES = [
 ];
 function renderSetup() {
   const s = state.settings;
-  $('themes').innerHTML = THEMES.map(([id, name, c, note]) => `<button type="button" class="theme ${s.theme === id ? 'on' : ''}" style="--tc:${c}" data-act="theme" data-theme-id="${id}" aria-pressed="${s.theme === id}">
+  $('themes').innerHTML = THEMES.map(([id, name, c, note, tbg]) => `<button type="button" class="theme ${s.theme === id ? 'on' : ''}" style="--tc:${c}${tbg ? `;--tbg:${tbg}` : ''}" data-act="theme" data-theme-id="${id}" aria-pressed="${s.theme === id}">
     <span class="sw"><i style="width:70%"></i><i style="background:none;border:1px solid ${c}"></i><i style="width:45%;opacity:.6"></i></span>
     <span style="flex:1"><span class="ttl" style="display:block">${name}</span><span class="meta">${note}</span></span>
     <span class="lbl" style="color:${c}">${s.theme === id ? 'Active' : ''}</span></button>`).join('');
@@ -1026,6 +1033,7 @@ function loadDemo() {
 addEventListener('hashchange', route);
 applySettings();
 ripples();
+smoothTyping(() => { if (state.settings.sound) sfx('type'); });
 seen = marks();
 const bootEvents = rollover(state, now());
 save(state);
@@ -1033,7 +1041,7 @@ save(state);
   const lv = levelInfo(state.stats.xp), d = tday();
   const due = state.items.filter(i => i.type === 'main' && !i.done && i.date && i.date <= d).length;
   boot([
-    'OUTPOST OS v0.9.1  ·  PERSONAL TERMINAL',
+    'OUTPOST OS v0.10  ·  PERSONAL TERMINAL',
     '(C) 2026 OUTPOST COUNCIL. NO WARRANTY. MAYBE SOME.',
     '',
     `> MEMORY CHECK ............ OK`,

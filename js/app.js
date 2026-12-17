@@ -10,13 +10,14 @@ import { loadLocal, save, adopt, connectRemote, remoteName, syncUser, signIn, si
 import { mountInbox, inboxKeyFromHash } from './inbox.js';
 import { mountClaude, newKey } from './claude.js';
 import { toICS, fromICS } from './ics.js';
+import { parseLinks, linksText, linkButtons, LINK_PRESETS, storeFile, dropFile, openFile, sizeText } from './links.js';
 import { ripples, boot, sfx, setSound, buzz, countTo, segments, burst, banner, enter, glitch, ticker, radar, rankFor } from './fx.js';
 
 {
 // ---------- state ----------
 let state = migrate(loadLocal()) || newState();
 let drafts = [];
-const ui = { tab: 'stat', calView: 'week', calSel: null };
+const ui = { tab: 'stat', calView: 'week', calSel: null, setupSec: null };
 
 function migrate(s) {
   if (!s || s.v !== 1) return null;
@@ -147,8 +148,9 @@ function applySettings() {
 function itemRow(it, { showDate = false, cls = '' } = {}) {
   const day = tday();
   const late = isOverdue(it, day);
-  const when = it.done ? 'Done' : late ? 'Overdue' : showDate && it.date && !it.occ ? `${dowName(it.date)} ${fmtTime(it.time)}` : it.time ? fmtTime(it.time) : it.date ? '' : 'No deadline';
+  const when = it.done ? 'Done' : late ? 'Overdue' : showDate && it.date && !it.occ ? `${dowName(it.date)} ${fmtTime(it.time)}` : it.time ? fmtTime(it.time) : '';
   let meta = [regionName(it.region), TYPES[it.type]].join(' · ');
+  if (it.files?.length) meta += ` · ${it.files.length} file${it.files.length > 1 ? 's' : ''}`;
   if (it.repeat) {
     const t = track(it, day);
     meta = `↻ ${repeatText(it.repeat, it.date)}${t.streak >= 2 ? ` · ${t.streak} in a row` : ''} · ${regionName(it.region)}`;
@@ -157,7 +159,7 @@ function itemRow(it, { showDate = false, cls = '' } = {}) {
     <button class="chk" type="button" data-act="done" aria-label="${it.done ? 'Mark not done' : 'Mark done'}: ${esc(it.title)}">${CHECK}</button>
     <span class="ico" title="${esc(ICONS[iconFor(it)][0])}">${iconSvg(iconFor(it))}</span>
     <div class="mid"><button class="grow" type="button" data-act="edit"><div class="ttl">${esc(it.title)}</div><div class="meta">${esc(meta)}</div></button>${placeLink(it.place, it.geo)}</div>
-    <div class="when">${esc(when)}</div></div>`;
+    ${linkButtons(it.links)}<div class="when">${esc(when)}</div></div>`;
 }
 const empty = t => `<div class="empty">${esc(t)}</div>`;
 
@@ -167,14 +169,15 @@ function renderStat() {
   const day = tday(), s = state.stats, set = state.settings;
   $('stat-date').textContent = `${fmtDay(day)} · day ends ${fmtHour(set.dayEnd)}`;
   const lv = levelInfo(s.xp);
-  $('stat-level').innerHTML = `<span class="rank">${esc(rankFor(lv.level))}</span>Lv ${lv.level} · ${lv.into}/${lv.need} XP`;
+  $('stat-rank').textContent = rankFor(lv.level);
+  $('stat-level').textContent = `Lv ${lv.level} · ${lv.into}/${lv.need} XP`;
   $('stat-xpbar').style.width = lv.pct + '%';
   countTo($('stat-scrip'), s.scrip, v => `${v} scrip`);
   countTo($('hap'), s.happiness);
-  segments($('hap-seg'), s.happiness, s.happiness < 30);
-  $('hap-note').textContent = `A miss now costs -${missCost(s.missStreak)}`;
+  $('hap-box').title = `Happiness ${s.happiness} of 100. A miss now costs -${missCost(s.missStreak)}`;
+  $('hap-box').classList.toggle('low', s.happiness < 30);
+  $('thr-box').title = `Threat ${s.threat} of 100. A raid hits at 100`;
   countTo($('thr'), s.threat);
-  segments($('thr-seg'), Math.min(100, s.threat), s.threat >= 60);
   $('thr-box').classList.toggle('alarm', s.threat >= 60);
   const f = $('fortify');
   f.classList.toggle('hide', s.threat <= 0);
@@ -325,7 +328,38 @@ function quickAdd() {
 }
 
 // ---------- ADD ----------
+let capFiles = [];
+function renderCapFiles() { $('cap-files').innerHTML = fileChips(capFiles); $('cap-files').classList.toggle('hide', !capFiles.length); }
+function capOpts() {
+  return { type: $('co-type').value, region: $('co-region').value, date: $('co-date').value, time: $('co-time').value, alert: $('co-alert').value, place: $('co-place').value.trim(), links: parseLinks($('co-links').value) };
+}
+function resetCapOpts() { for (const id of ['co-type', 'co-region', 'co-date', 'co-time', 'co-alert', 'co-place', 'co-links']) $(id).value = ''; }
+function renderCapSummary() {
+  const o = capOpts(), n = [o.type, o.region, o.date, o.time, o.alert, o.place].filter(Boolean).length + (o.links.length ? 1 : 0);
+  $('cap-opts-sum').textContent = n ? `${n} set` : '';
+}
+function applyCap(ds) {
+  const o = capOpts();
+  for (const d of ds) {
+    if (o.type) { d.type = o.type; d.flags = []; }
+    if (o.region) { d.region = o.region; d.flags = []; }
+    if (o.date) d.date = o.date;
+    if (o.time) d.time = o.time;
+    if (o.alert !== '') d.alert = o.alert === 'none' ? 'none' : +o.alert;
+    if (o.place) d.place = o.place;
+    if (o.links.length) d.links = o.links;
+  }
+  return ds;
+}
+function fillCapSelects() {
+  if ($('co-type').options.length < 2) $('co-type').insertAdjacentHTML('beforeend', Object.entries(TYPES).filter(([k]) => k !== 'review').map(([k, v]) => `<option value="${k}">${v}</option>`).join(''));
+  if ($('co-alert').options.length < 2) $('co-alert').innerHTML = `<option value="">Default</option><option value="none">No alert</option>` + notify.LEADS.map(([m, t]) => `<option value="${m}">${t}</option>`).join('');
+  const r = $('co-region'), cur = r.value;
+  r.innerHTML = '<option value="">Auto</option>' + state.settings.regions.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
+  r.value = cur;
+}
 function renderAdd() {
+  fillCapSelects(); renderCapFiles(); renderCapSummary();
   const w = $('drafts-wrap');
   w.classList.toggle('hide', !drafts.length);
   $('drafts-empty').classList.toggle('hide', !!drafts.length);
@@ -453,7 +487,25 @@ const THEMES = [
   ['paper', 'Paper white', '#eef3ee', 'Highest contrast'],
   ['magenta', 'Magenta', '#ff5fd2', 'Loud, fun, readable'],
 ];
+const SETUP_SECS = [
+  ['look', 'Look and feel', 'Color, scanlines, glow, sound'],
+  ['alerts', 'Alerts and day', 'Reminders and when your day ends'],
+  ['regions', 'Regions', 'Rename and recolor your areas'],
+  ['sync', 'Sync and Claude', 'Devices, sign-in, Claude access'],
+  ['calendar', 'Calendar', 'Export quests or import an .ics'],
+  ['data', 'Your data', 'Back up, restore, reset'],
+  ['rules', 'How scoring works', 'XP, scrip, threat and raids'],
+];
+const wide = () => matchMedia('(min-width:960px)').matches;
+function renderSetupMenu() {
+  const sec = ui.setupSec || (wide() ? 'look' : null);
+  $('setup-main').classList.toggle('open', !!ui.setupSec);
+  $('smenu').innerHTML = SETUP_SECS.map(([id, t, d]) => `<button type="button" class="sm-i ${id === sec ? 'on' : ''}" data-act="setup-sec" data-sec="${id}"${id === sec ? ' aria-current="true"' : ''}><span><b>${t}</b><small>${d}</small></span><i aria-hidden="true">›</i></button>`).join('');
+  for (const e of document.querySelectorAll('#setup-main .sec')) e.classList.toggle('on', e.dataset.sec === sec);
+  $('setup-sub').textContent = ui.setupSec ? SETUP_SECS.find(x => x[0] === ui.setupSec)[1] : 'Pick a section';
+}
 function renderSetup() {
+  renderSetupMenu();
   const s = state.settings;
   $('themes').innerHTML = THEMES.map(([id, name, c, note, tbg]) => `<button type="button" class="theme ${s.theme === id ? 'on' : ''}" style="--tc:${c}${tbg ? `;--tbg:${tbg}` : ''}" data-act="theme" data-theme-id="${id}" aria-pressed="${s.theme === id}">
     <span class="sw"><i style="width:70%"></i><i style="background:none;border:1px solid ${c}"></i><i style="width:45%;opacity:.6"></i></span>
@@ -483,6 +535,7 @@ const TABS = ['stat', 'add', 'cal', 'data', 'setup'];
 function route() {
   const h = location.hash.slice(1);
   ui.tab = TABS.includes(h) ? h : 'stat';
+  if (ui.tab !== 'setup') ui.setupSec = null;
   for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.dataset.tab === ui.tab);
   for (const a of document.querySelectorAll('nav.tabs a')) {
     if (a.dataset.go === ui.tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
@@ -537,8 +590,36 @@ form.addEventListener('submit', e => {
 });
 sheet.addEventListener('click', e => { if (e.target === sheet) sheet.close(); });
 
-let sheetGeo = null;
+let sheetGeo = null, sheetFiles = [], sheetFiles0 = [], sheetRemoved = [];
+const fileUsed = id => state.items.some(i => i.files?.some(f => f.id === id)) || drafts.some(d => d.files?.some(f => f.id === id));
+function fileChips(list, rmAct) {
+  return list.map((f, i) => `<span class="fchip"><button type="button" data-fopen="${i}" title="Open ${esc(f.name)}">${esc(f.name)} <i>${sizeText(f.size)}</i></button><button type="button" data-frm="${i}" aria-label="Remove ${esc(f.name)}">×</button></span>`).join('');
+}
+async function addFiles(fileList, into) {
+  for (const f of fileList) {
+    try { into.push(await storeFile(f)); } catch (e) { toast(e.message || 'Couldn’t attach that file'); }
+  }
+}
+function wireSheetExtras() {
+  const list = $('e-files');
+  sheetFiles = (form.dataset.files ? JSON.parse(form.dataset.files) : []).slice();
+  const draw = () => { list.innerHTML = fileChips(sheetFiles) || '<span class="meta" style="margin:0">None</span>'; };
+  draw(); sheetFiles0 = sheetFiles.slice(); sheetRemoved = [];
+  list.onclick = async e => {
+    const o = e.target.closest('[data-fopen]'), r = e.target.closest('[data-frm]');
+    if (o) { if (!(await openFile(sheetFiles[+o.dataset.fopen]))) toast('That file is on another device'); }
+    if (r) { sheetFiles.splice(+r.dataset.frm, 1); draw(); }
+  };
+  $('e-file-in').onchange = async e => { await addFiles(e.target.files, sheetFiles); e.target.value = ''; draw(); };
+  for (const b of form.querySelectorAll('[data-preset]')) b.onclick = () => addPreset($('e-links'), b.dataset.preset);
+}
+function addPreset(ta, name) {
+  const url = LINK_PRESETS.find(p => p[0] === name)[1];
+  ta.value = (ta.value.trim() ? ta.value.trim() + '\n' : '') + `${name} | ${url}`;
+  ta.focus(); ta.dispatchEvent(new Event('input', { bubbles: true }));
+}
 function editSheet(it, { isNew = false, isDraft = false } = {}, onSave, onDelete) {
+  form.dataset.files = JSON.stringify(it.files || []);
   const regs = state.settings.regions.map(r => `<option value="${esc(r.id)}" ${r.id === it.region ? 'selected' : ''}>${esc(r.name)}</option>`).join('');
   const types = Object.entries(TYPES).map(([k, v]) => `<option value="${k}" ${k === it.type ? 'selected' : ''}>${v}</option>`).join('');
   openSheet(`<h2>${isNew ? 'New item' : isDraft ? 'Edit before saving' : 'Edit'}</h2>
@@ -561,6 +642,9 @@ function editSheet(it, { isNew = false, isDraft = false } = {}, onSave, onDelete
       <option value="none" ${it.alert === 'none' ? 'selected' : ''}>No alert</option>
       ${notify.LEADS.map(([m, t]) => `<option value="${m}" ${it.alert !== undefined && it.alert !== null && it.alert !== 'none' && +it.alert === m ? 'selected' : ''}>${t}</option>`).join('')}
     </select></label>
+    <label class="f"><span class="lbl">Link buttons</span><textarea name="links" id="e-links" rows="2" placeholder="One per line: a URL, or Label | URL">${esc(linksText(it.links))}</textarea></label>
+    <div class="chips-row" style="margin:-4px 0 12px">${LINK_PRESETS.map(([n]) => `<button type="button" class="btn out sm" data-preset="${n}">+ ${n}</button>`).join('')}</div>
+    <div class="f"><span class="lbl">Files <span class="meta" style="margin:0">(kept on this device)</span></span><div id="e-files" class="filelist"></div><label class="btn out sm attach" style="align-self:flex-start">Add file<input type="file" id="e-file-in" multiple class="hide"></label></div>
     <label class="f"><span class="lbl">Notes</span><textarea name="notes" id="e-notes" style="min-height:70px;border-color:var(--c3)">${esc(it.notes || '')}</textarea></label>
     <div class="btns"><button class="btn pri wide" value="save">Save</button>${onDelete ? '<button class="btn" value="delete" formnovalidate>Delete</button>' : ''}<button class="btn" value="cancel" formnovalidate>Cancel</button></div>`,
   (v, d) => {
@@ -570,9 +654,13 @@ function editSheet(it, { isNew = false, isDraft = false } = {}, onSave, onDelete
     const p = parseChunk(title, now());
     if ((p.date || p.time) && (p.date || null) === (d.date || null) && (!p.time || p.time === d.time)) title = p.title;
     const repeat = readRepeat(d.date || tday());
-    onSave({ title, type: d.type, region: d.region || null, date: (repeat && !d.date) ? tday() : d.date || null, time: d.time || null, notes: d.notes.trim(), repeat, place: d.place.trim() || null, geo: d.place.trim() ? sheetGeo : null, icon: d.icon || null, alert: d.alert === '' ? null : d.alert === 'none' ? 'none' : +d.alert });
+    const links = parseLinks(d.links);
+    for (const f of sheetFiles0) if (!sheetFiles.some(x => x.id === f.id)) sheetRemoved.push(f);
+    setTimeout(() => sheetRemoved.forEach(f => { if (!fileUsed(f.id)) dropFile(f.id); }), 400);
+    onSave({ links: links.length ? links : null, files: sheetFiles.length ? sheetFiles : null, title, type: d.type, region: d.region || null, date: (repeat && !d.date) ? tday() : d.date || null, time: d.time || null, notes: d.notes.trim(), repeat, place: d.place.trim() || null, geo: d.place.trim() ? sheetGeo : null, icon: d.icon || null, alert: d.alert === '' ? null : d.alert === 'none' ? 'none' : +d.alert });
   });
   wireRepeat();
+  wireSheetExtras();
   sheetGeo = it.geo || null;
   attachPlaceBox($('e-place'), ({ name, geo }) => { if (geo === undefined) geo = name ? sheetGeo : null; sheetGeo = geo; $('e-maps').innerHTML = placeLink(name, geo); });
   liveFill(isNew);
@@ -751,9 +839,9 @@ document.addEventListener('click', e => {
         // moving a missed quest to a new date gives it a fresh deadline
         if (patch.date !== it.date && (!patch.date || patch.date >= tday())) it.penalized = null;
         if (patch.repeat) { it.hits ||= {}; it.done = false; it.doneDay = null; } else delete it.repeat;
-        Object.assign(it, patch); if (!patch.repeat) delete it.repeat; for (const k of ['geo', 'alert', 'icon']) if (it[k] == null) delete it[k]; pickBonus(state, tday()); commit('Saved');
+        Object.assign(it, patch); if (!patch.repeat) delete it.repeat; for (const k of ['geo', 'alert', 'icon', 'links', 'files']) if (it[k] == null) delete it[k]; pickBonus(state, tday()); commit('Saved');
       },
-        () => { state.items = state.items.filter(i => i !== it); commit('Deleted'); });
+        () => { state.items = state.items.filter(i => i !== it); for (const f of it.files || []) if (!fileUsed(f.id)) dropFile(f.id); commit('Deleted'); });
       break;
     case 'reg-color': {
       const r = state.settings.regions.find(x => x.id === btn.dataset.reg);
@@ -786,6 +874,8 @@ document.addEventListener('click', e => {
     case 'pick':
       ui.calSel = btn.dataset.day; renderCal();
       break;
+    case 'setup-sec': ui.setupSec = btn.dataset.sec; renderSetup(); window.scrollTo(0, 0); break;
+    case 'setup-back': ui.setupSec = null; renderSetup(); window.scrollTo(0, 0); break;
     case 'theme':
       state.settings.theme = btn.dataset.themeId; commit();
       break;
@@ -828,20 +918,30 @@ $('new-perk').onclick = () => habitSheet(null);
 $('sort').onclick = () => {
   const text = $('cap-text').value.trim();
   if (!text) { toast('Type something first'); return; }
-  drafts = sortInput(text, now());
+  drafts = applyCap(sortInput(text, now()));
   renderAdd();
 };
 let liveTimer, draftsTouched = false;
-$('cap-text').addEventListener('input', () => {
+const resortLive = () => {
   clearTimeout(liveTimer);
   liveTimer = setTimeout(() => {
     if (draftsTouched && drafts.length) return;
     const text = $('cap-text').value.trim();
-    drafts = text ? sortInput(text, now()) : [];
+    drafts = text ? applyCap(sortInput(text, now())) : [];
     draftsTouched = false;
     renderAdd();
   }, 280);
-});
+};
+$('cap-text').addEventListener('input', resortLive);
+$('cap-opts').addEventListener('input', () => { renderCapSummary(); resortLive(); });
+$('co-clear').onclick = () => { resetCapOpts(); renderCapSummary(); resortLive(); };
+for (const b of $('cap-opts').querySelectorAll('[data-preset]')) b.onclick = () => addPreset($('co-links'), b.dataset.preset);
+$('cap-attach').onchange = async e => { await addFiles(e.target.files, capFiles); e.target.value = ''; renderCapFiles(); };
+$('cap-files').onclick = async e => {
+  const o = e.target.closest('[data-fopen]'), r = e.target.closest('[data-frm]');
+  if (o) { if (!(await openFile(capFiles[+o.dataset.fopen]))) toast('Couldn’t open that file'); }
+  if (r) { const [f] = capFiles.splice(+r.dataset.frm, 1); if (!fileUsed(f.id)) dropFile(f.id); renderCapFiles(); }
+};
 $('cap-text').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $('sort').click(); } });
 // Desktop keyboard: 1–5 switch screens, N jumps to quick capture.
 document.addEventListener('keydown', e => {
@@ -855,18 +955,18 @@ document.addEventListener('keydown', e => {
 });
 $('confirm-all').onclick = () => {
   const added = [];
-  for (const d of drafts) added.push({ id: uid(), title: d.title, type: d.type, region: d.region, date: d.date, time: d.time, notes: d.notes || '', done: false, created: Date.now(), ...(d.place ? { place: d.place } : {}), ...(d.repeat ? { repeat: d.repeat, hits: {} } : {}) });
+  for (const d of drafts) added.push({ id: uid(), title: d.title, type: d.type, region: d.region, date: d.date, time: d.time, notes: d.notes || '', done: false, created: Date.now(), ...(d.place ? { place: d.place } : {}), ...(d.alert != null ? { alert: d.alert } : {}), ...(d.links?.length ? { links: d.links } : {}), ...(d.files?.length ? { files: d.files } : capFiles.length ? { files: capFiles.slice() } : {}), ...(d.repeat ? { repeat: d.repeat, hits: {} } : {}) });
   state.items.push(...added);
-  drafts = []; draftsTouched = false; $('cap-text').value = '';
+  drafts = []; draftsTouched = false; $('cap-text').value = ''; capFiles = []; resetCapOpts(); renderCapFiles(); renderCapSummary();
   pickBonus(state, tday());
   const f = filedMsg(added);
   blip(); commit(f.msg, { go: f.go });
 };
-$('discard').onclick = () => { drafts = []; renderAdd(); };
+$('discard').onclick = () => { drafts = []; for (const f of capFiles) if (!fileUsed(f.id)) dropFile(f.id); capFiles = []; renderCapFiles(); renderAdd(); };
 $('cap-manual').onclick = () => editSheet({ title: '', type: 'main', region: 'work', date: tday(), time: '17:00' }, { isNew: true }, patch => {
   if (!patch.repeat) delete patch.repeat;
   const it = { id: uid(), ...patch, done: false, created: Date.now(), ...(patch.repeat ? { hits: {} } : {}) };
-  for (const k of ['geo', 'alert', 'icon', 'place']) if (it[k] == null) delete it[k];
+  for (const k of ['geo', 'alert', 'icon', 'place', 'links', 'files']) if (it[k] == null) delete it[k];
   state.items.push(it);
   
   if (patch.type === 'side') pickBonus(state, tday());
@@ -1041,7 +1141,7 @@ save(state);
   const lv = levelInfo(state.stats.xp), d = tday();
   const due = state.items.filter(i => i.type === 'main' && !i.done && i.date && i.date <= d).length;
   boot([
-    'OUTPOST OS v0.10  ·  PERSONAL TERMINAL',
+    'OUTPOST OS v0.11  ·  PERSONAL TERMINAL',
     '(C) 2026 OUTPOST COUNCIL. NO WARRANTY. MAYBE SOME.',
     '',
     `> MEMORY CHECK ............ OK`,

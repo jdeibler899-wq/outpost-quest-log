@@ -66,3 +66,12 @@ test('add, update and done go through the game rules', () => {
   assert.equal(applyChange(s, r, complete, DAY, NOW), null);
   assert.ok(s.items.find(i => i.id === 'r').hits[DAY]);
 });
+
+test('links can be set, validated and cleared', () => {
+  const s = { settings: { regions: [{ id: 'work' }] }, items: [{ id: 'a', title: 'x', type: 'main', region: 'work', done: false }] };
+  const bad = check(s, { id: 'op33333', op: 'update', itemId: 'a', set: { links: [{ label: 'x', url: 'javascript:1' }] } });
+  assert.equal(bad.ok, false);
+  const ok = check(s, { id: 'op44444', op: 'update', itemId: 'a', set: { links: [{ url: 'claude.ai/new' }] } });
+  assert.equal(ok.ok, true);
+  assert.deepEqual(ok.change.set.links, [{ label: 'Claude', url: 'https://claude.ai/new' }]);
+});

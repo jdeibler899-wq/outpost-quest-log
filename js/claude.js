@@ -13,10 +13,11 @@
 // Turning access off deletes the doc; making a new key cuts the old one off.
 
 import { occursOn } from './repeat.js';
+import { cleanUrl, labelFor, MAX_LINKS } from './links.js';
 
 const DAY = 864e5;
 const TYPES = ['main', 'side', 'event', 'reminder'];
-const FIELDS = ['title', 'type', 'region', 'date', 'time', 'notes', 'place'];
+const FIELDS = ['title', 'type', 'region', 'date', 'time', 'notes', 'place', 'links'];
 const isDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s));
 const isTime = s => typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
 
@@ -36,6 +37,7 @@ export function buildView(state, day, now = Date.now()) {
       const o = { id: i.id, title: i.title, type: i.type, region: i.region, date: i.date || null, time: i.time || null };
       if (i.notes) o.notes = i.notes;
       if (i.place) o.place = i.place;
+      if (i.links?.length) o.links = i.links;
       if (i.repeat) {
         o.repeat = i.repeat;
         o.doneDays = Object.keys(i.hits || {}).filter(k => k >= since).sort();
@@ -80,6 +82,19 @@ export function check(state, op) {
     if ('time' in src) { if (src.time !== null && !isTime(src.time)) return { msg: 'time must be HH:MM (24-hour)' }; out.time = src.time; }
     if ('notes' in src) { if (typeof src.notes !== 'string' || src.notes.length > 2000) return { msg: 'notes must be text under 2000 characters' }; out.notes = src.notes; }
     if ('place' in src) { if (src.place !== null && (typeof src.place !== 'string' || src.place.length > 200)) return { msg: 'place must be text under 200 characters' }; out.place = src.place; }
+    if ('links' in src) {
+      if (src.links === null) out.links = null;
+      else {
+        if (!Array.isArray(src.links) || src.links.length > MAX_LINKS) return { msg: `links must be a list of up to ${MAX_LINKS} {label, url}` };
+        const l = [];
+        for (const x of src.links) {
+          const url = cleanUrl(x && x.url);
+          if (!url || (x.label != null && (typeof x.label !== 'string' || x.label.length > 20))) return { msg: 'each link needs an http(s) url and a label under 20 characters' };
+          l.push({ label: x.label?.trim() || labelFor(url), url });
+        }
+        out.links = l.length ? l : null;
+      }
+    }
     if (isNew && !out.title) return { msg: 'a new quest needs a title' };
     return { out };
   };
@@ -117,7 +132,7 @@ export function applyChange(state, change, complete, day, now = new Date()) {
   const it = state.items.find(i => i.id === change.id);
   if (!it) return null;
   if (change.kind === 'update') {
-    for (const [k, v] of Object.entries(change.set)) { if (k === 'place' && !v) delete it.place; else it[k] = v; }
+    for (const [k, v] of Object.entries(change.set)) { if ((k === 'place' || k === 'links') && !v) delete it[k]; else it[k] = v; }
     if ('place' in change.set) delete it.geo;   // the pin belonged to the old place
     return `updated “${it.title}”`;
   }

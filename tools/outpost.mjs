@@ -11,7 +11,7 @@
 //
 // Key: --key KEY or OUTPOST_CLAUDE_KEY. Fields Claude may set: title, type
 // (main|side|event|reminder), region (an id from `read`), date, time (24h
-// HH:MM), notes, place. Nothing can be deleted. Behind a proxy, run with
+// HH:MM), notes, place, links (list of {label,url}, null clears). Nothing can be deleted. Behind a proxy, run with
 // NODE_USE_ENV_PROXY=1.
 
 import cfg from '../js/firebase-config.js';

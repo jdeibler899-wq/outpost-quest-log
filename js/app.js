@@ -115,7 +115,7 @@ function whereIs(it) {
   if (it.type === 'review') return { text: 'in Needs review on Capture', tab: 'add' };
   const d = it.repeat ? (occursOn(it.repeat, it.date, day) ? day : it.date) : it.date;
   if (!d) return { text: 'in Side quests on Today', tab: 'stat' };
-  if (d === day) return { text: it.type === 'main' ? 'in Main quests today' : 'in Also today', tab: 'stat' };
+  if (d === day) return { text: it.time ? `on Today at ${fmtTime(it.time)}` : 'on Today, under Anytime', tab: 'stat' };
   if (d <= addDays(day, 7)) return { text: `in Coming up, ${fmtDay(d)}`, tab: 'stat', day: d };
   return { text: `on the calendar, ${fmtDay(d)}`, tab: 'cal', day: d };
 }
@@ -149,11 +149,11 @@ function applySettings() {
 }
 
 // ---------- item rows ----------
-function itemRow(it, { showDate = false, cls = '' } = {}) {
+function itemRow(it, { showDate = false, cls = '', tag = false, whenText = null, flag = '' } = {}) {
   const day = tday();
   const late = isOverdue(it, day);
   const when = it.done ? 'Done' : late ? 'Overdue' : showDate && it.date && !it.occ ? `${dowName(it.date)} ${fmtTime(it.time)}` : it.time ? fmtTime(it.time) : '';
-  let meta = [regionName(it.region), TYPES[it.type]].join(' · ');
+  let meta = tag ? regionName(it.region) : [regionName(it.region), TYPES[it.type]].join(' · ');
   if (it.files?.length) meta += ` · ${it.files.length} file${it.files.length > 1 ? 's' : ''}`;
   if (it.repeat) {
     const t = track(it, day);
@@ -162,10 +162,46 @@ function itemRow(it, { showDate = false, cls = '' } = {}) {
   return `<div class="item ${it.done ? 'done' : ''} ${late ? 'late' : ''} ${it.repeat ? 'rpt' : ''} ${cls}" style="--rc:${esc(regionColor(it.region))}" data-id="${esc(it.id)}"${it.occ ? ` data-occ="${it.occ}"` : ''}>
     <button class="chk" type="button" data-act="done" aria-label="${it.done ? 'Mark not done' : 'Mark done'}: ${esc(it.title)}">${CHECK}</button>
     <span class="ico" title="${esc(ICONS[iconFor(it)][0])}">${iconSvg(iconFor(it))}</span>
-    <div class="mid"><button class="grow" type="button" data-act="edit"><div class="ttl">${esc(it.title)}</div><div class="meta">${esc(meta)}</div></button>${placeLink(it.place, it.geo)}</div>
-    ${linkButtons(it.links)}<div class="when">${esc(when)}</div></div>`;
+    <div class="mid"><button class="grow" type="button" data-act="edit"><div class="ttl">${flag ? `<span class="qtag t-next">${esc(flag)}</span>` : ''}${tag ? `<span class="qtag t-${esc(it.type)}">${esc(TAG[it.type] || TYPES[it.type])}</span>` : ''}${esc(it.title)}</div><div class="meta">${esc(meta)}</div></button>${placeLink(it.place, it.geo)}</div>
+    ${linkButtons(it.links)}<div class="when">${esc(whenText ?? when)}</div></div>`;
 }
 const empty = t => `<div class="empty">${esc(t)}</div>`;
+const TAG = { main: 'Main', side: 'Side', event: 'Event', reminder: 'Reminder' };
+const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+// Minutes into the game day: after midnight but before the day ends counts as late evening.
+function nowMins(day) {
+  const n = now();
+  return n.getHours() * 60 + n.getMinutes() + (dayKey(n) === day ? 0 : 24 * 60);
+}
+
+// Today as one timeline: overdue first, then everything with a time in order
+// (with a "now" line and the next thing flagged), then the things with no time.
+function renderTimeline(day, items) {
+  const mins = nowMins(day);
+  const late = items.filter(i => isOverdue(i, day));
+  const timed = items.filter(i => !late.includes(i) && i.time).sort(byTime);
+  const anytime = items.filter(i => !late.includes(i) && !i.time)
+    .sort((a, b) => (a.done - b.done) || ((a.type !== 'main') - (b.type !== 'main')));
+  const next = timed.find(i => !i.done && toMin(i.time) >= mins - 5);
+  const slot = (t, i, o = {}) => `<div class="tl-row ${o.cls || ''}"><div class="tl-t">${t}</div>${itemRow(i, { tag: true, ...o.row })}</div>`;
+  let html = '';
+  if (late.length) html += `<div class="dayhd warn">Overdue</div>` + late.map(i => slot('Late', i, { row: { whenText: dowName(i.date) } })).join('');
+  if (timed.length) {
+    let nowShown = false;
+    const nowLine = () => `<div class="tl-now" role="separator"><span>Now · ${esc(fmtTime(`${String(Math.floor(mins / 60) % 24).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`))}</span></div>`;
+    for (const i of timed) {
+      const m = toMin(i.time);
+      if (!nowShown && (i === next || m >= mins)) { html += nowLine(); nowShown = true; }
+      const isNext = i === next;
+      html += slot(esc(fmtTime(i.time).replace(' ', '\u00a0')), i, isNext
+        ? { cls: 'next', row: { cls: 'nx', whenText: untilText(m - mins), flag: 'Next' } }
+        : { cls: !i.done && m < mins - 5 ? 'past' : '', row: { whenText: i.done ? 'Done' : '' } });
+    }
+    if (!nowShown) html += nowLine();
+  }
+  if (anytime.length) html += `<div class="dayhd">Anytime today</div>` + anytime.map(i => slot('', i, { row: { whenText: i.done ? 'Done' : '' } })).join('');
+  return html || empty('Nothing on today. Add something above.');
+}
 
 // ---------- STAT ----------
 function renderStat() {
@@ -193,13 +229,16 @@ function renderStat() {
   const mains = [...state.items.filter(i => i.type === 'main' && !i.repeat && ((!i.done && i.date && i.date <= day) || i.doneDay === day && i.date && i.date <= day)),
     ...todays.filter(i => i.repeat && i.type === 'main')].sort(byTime);
   const done = mains.filter(i => i.done).length;
-  $('main-head').textContent = `Main quests · ${done} of ${mains.length} done`;
+  $('main-head').textContent = 'Today · by time';
+  $('main-sub').textContent = mains.length ? `${done} of ${mains.length} main quests done` : '';
   const pct = mains.length ? done / mains.length : 0;
   $('ring').innerHTML = `<svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="18" class="bg"/><circle cx="22" cy="22" r="18" class="fg" style="stroke-dashoffset:${(113.1 * (1 - pct)).toFixed(1)}"/></svg><b>${mains.length ? Math.round(pct * 100) + '%' : '—'}</b>`;
   $('ring').title = `${done} of ${mains.length} main quests done today`;
   const next = state.items.filter(i => i.type === 'main' && !i.repeat && !i.done && i.date > day).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))[0];
-  $('main-list').innerHTML = (mains.length ? mains.map(i => itemRow(i)).join('') : empty('No main quests due today.')) +
-    (next ? `<div class="meta">Next up: ${esc(next.title)} · ${esc(fmtDay(next.date))}</div>` : '');
+  const daySides = todays.filter(i => i.type === 'side' && i.id !== (state.bonus?.accepted ? bonusId : null));
+  const dayOthers = todays.filter(i => i.type === 'event' || i.type === 'reminder');
+  $('main-list').innerHTML = renderTimeline(day, [...mains, ...daySides, ...dayOthers]) +
+    (next ? `<div class="meta">Next main quest: ${esc(next.title)} · ${esc(fmtDay(next.date))}</div>` : '');
 
   // bonus quest
   const b = bonusId && state.items.find(i => i.id === bonusId);
@@ -210,10 +249,6 @@ function renderStat() {
   } else {
     bb.innerHTML = `<div class="lbl" style="margin-bottom:8px">Bonus quest</div>` + itemRow(b);
   }
-
-  const others = todays.filter(i => i.type === 'event' || i.type === 'reminder').sort(byTime);
-  $('other-wrap').classList.toggle('hide', !others.length);
-  $('other-list').innerHTML = others.map(i => itemRow(i)).join('');
 
   // coming up: grouped by day so a whole week fits in one glance
   const soon = state.items.filter(i => !i.repeat && !i.done && i.type !== 'review' && i.date > day && i.date <= addDays(day, 7))
@@ -229,8 +264,8 @@ function renderStat() {
     : empty('Nothing scheduled in the next 7 days.');
   renderWeekStrip(day);
 
-  const sides = [...todays.filter(i => i.repeat && i.type === 'side'),
-    ...state.items.filter(i => i.type === 'side' && !i.repeat && !i.done && i.id !== (state.bonus?.accepted ? bonusId : null))];
+  // side quests with no day (today's dated ones are already in the timeline)
+  const sides = state.items.filter(i => i.type === 'side' && !i.repeat && !i.done && i.date !== day && i.id !== (state.bonus?.accepted ? bonusId : null));
   const openSides = sides.filter(i => !i.done).length;
   const SIDE_MAX = 8;
   $('side-count').textContent = openSides ? `${openSides} open` : '';
@@ -258,14 +293,10 @@ function untilText(mins) {
   return `in ${h}h${m ? ` ${m}m` : ''}`;
 }
 function renderGlance({ day, todays, mains, done, soon, openSides }) {
-  const n = now();
-  // minutes into the game day (after midnight but before the day ends counts as late evening)
-  let mins = n.getHours() * 60 + n.getMinutes();
-  if (dayKey(n) !== day) mins += 24 * 60;
-  const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+  const mins = nowMins(day);
   const nextToday = todays.filter(i => !i.done && i.time && toMin(i.time) >= mins - 5).sort(byTime)[0];
   let up;
-  if (nextToday) up = { t: nextToday.title, s: `${fmtTime(nextToday.time)} · ${untilText(toMin(nextToday.time) - mins)}`, id: nextToday.id, rc: regionColor(nextToday.region) };
+  if (nextToday) up = { t: `${TAG[nextToday.type] || ''} · ${nextToday.title}`, s: `${fmtTime(nextToday.time)} · ${untilText(toMin(nextToday.time) - mins)}`, id: nextToday.id, rc: regionColor(nextToday.region) };
   else if (soon[0]) up = { t: soon[0].title, s: `${soon[0].date === addDays(day, 1) ? 'Tomorrow' : fmtDay(soon[0].date)}${soon[0].time ? ' · ' + fmtTime(soon[0].time) : ''}`, id: soon[0].id, rc: regionColor(soon[0].region) };
   else up = { t: 'Nothing scheduled', s: 'Clear for now', id: '', rc: 'var(--c3)' };
 
@@ -1215,7 +1246,7 @@ save(state);
   const lv = levelInfo(state.stats.xp), d = tday();
   const due = state.items.filter(i => i.type === 'main' && !i.done && i.date && i.date <= d).length;
   boot([
-    'OUTPOST OS v0.12  ·  PERSONAL TERMINAL',
+    'OUTPOST OS v0.13  ·  PERSONAL TERMINAL',
     '(C) 2026 OUTPOST COUNCIL. NO WARRANTY. MAYBE SOME.',
     '',
     `> MEMORY CHECK ............ OK`,

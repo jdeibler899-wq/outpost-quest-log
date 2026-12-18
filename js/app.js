@@ -212,30 +212,87 @@ function renderStat() {
   }
 
   const others = todays.filter(i => i.type === 'event' || i.type === 'reminder').sort(byTime);
-  const soon = state.items.filter(i => !i.repeat && !i.done && i.type !== 'review' && i.date > day && i.date <= addDays(day, 7))
-    .sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));
-  $('soon-list').innerHTML = soon.length ? soon.slice(0, 8).map(i => itemRow(i, { showDate: true })).join('') + (soon.length > 8 ? `<a class="meta" href="#cal">+${soon.length - 8} more on the calendar</a>` : '')
-    : empty('Nothing scheduled in the next 7 days.');
   $('other-wrap').classList.toggle('hide', !others.length);
   $('other-list').innerHTML = others.map(i => itemRow(i)).join('');
+
+  // coming up: grouped by day so a whole week fits in one glance
+  const soon = state.items.filter(i => !i.repeat && !i.done && i.type !== 'review' && i.date > day && i.date <= addDays(day, 7))
+    .sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));
+  const SOON_MAX = 12;
+  let html = '', last = '';
+  for (const i of soon.slice(0, SOON_MAX)) {
+    if (i.date !== last) { last = i.date; html += `<div class="dayhd">${esc(i.date === addDays(day, 1) ? 'Tomorrow' : fmtDay(i.date))}</div>`; }
+    html += itemRow(i);
+  }
+  $('soon-count').textContent = soon.length ? `${soon.length} item${soon.length === 1 ? '' : 's'}` : '';
+  $('soon-list').innerHTML = soon.length ? html + (soon.length > SOON_MAX ? `<a class="meta" href="#cal">+${soon.length - SOON_MAX} more on the calendar</a>` : '')
+    : empty('Nothing scheduled in the next 7 days.');
+  renderWeekStrip(day);
 
   const sides = [...todays.filter(i => i.repeat && i.type === 'side'),
     ...state.items.filter(i => i.type === 'side' && !i.repeat && !i.done && i.id !== (state.bonus?.accepted ? bonusId : null))];
   const openSides = sides.filter(i => !i.done).length;
+  const SIDE_MAX = 8;
   $('side-count').textContent = openSides ? `${openSides} open` : '';
-  $('side-list').innerHTML = sides.length ? sides.slice(0, 5).map(i => itemRow(i, { showDate: true })).join('') + (sides.length > 5 ? `<div class="meta">+${sides.length - 5} more</div>` : '') : empty('No side quests. Things without a deadline land here.');
+  $('side-list').innerHTML = sides.length ? sides.slice(0, SIDE_MAX).map(i => itemRow(i, { showDate: true })).join('') + (sides.length > SIDE_MAX ? `<div class="meta">+${sides.length - SIDE_MAX} more</div>` : '') : empty('No side quests. Things without a deadline land here.');
 
+  // perks: one slim row each, tap the circle when done today
   $('perk-list').innerHTML = state.habits.length ? state.habits.map(h => {
     const n = Math.min(h.days.length, RULES.perkDays), on = h.days.includes(day);
-    return `<div class="perk ${on ? 'today' : ''} ${h.earned ? 'earned' : ''}" data-hid="${esc(h.id)}">
-      <button type="button" data-act="habit" style="all:unset;cursor:pointer;display:block;width:100%">
-        <div class="ttl" style="font-size:17px">${esc(h.perk)}${h.earned ? ' ★' : ''}</div>
-        <div class="meta">${esc(h.name)} · ${n}/${RULES.perkDays}</div>
-        <div class="bar thin"><i style="width:${Math.round(100 * n / RULES.perkDays)}%"></i></div>
-        <div class="meta" style="margin-top:6px">${on ? '✓ Done today' : 'Tap when done today'}</div>
-      </button>
-      <button type="button" class="btn" data-act="habit-edit" style="min-height:28px;padding:2px 8px;margin-top:6px;font-size:11px">Edit</button></div>`;
-  }).join('') : `<div class="empty" style="grid-column:1/-1">Make a habit into a perk: do it on ${RULES.perkDays} days to earn it.</div>`;
+    return `<div class="perk prow ${on ? 'today' : ''} ${h.earned ? 'earned' : ''}" data-hid="${esc(h.id)}">
+      <button type="button" class="chk ${on ? 'on' : ''}" data-act="habit" aria-label="${on ? 'Undo today' : 'Done today'}: ${esc(h.name)}">${CHECK}</button>
+      <div class="pmid"><div class="prow-t"><b>${esc(h.perk)}${h.earned ? ' ★' : ''}</b><span>${n}/${RULES.perkDays}</span></div>
+        <div class="meta">${esc(h.name)}${on ? ' · done today' : ''}</div>
+        <div class="bar thin"><i style="width:${Math.round(100 * n / RULES.perkDays)}%"></i></div></div>
+      <button type="button" class="btn pedit" data-act="habit-edit" aria-label="Edit ${esc(h.name)}">Edit</button></div>`;
+  }).join('') : `<div class="empty">Make a habit into a perk: do it on ${RULES.perkDays} days to earn it.</div>`;
+
+  renderGlance({ day, todays, mains, done, soon, openSides });
+}
+
+// The strip of tiles at the top of Today: what's next and the counts that matter.
+function untilText(mins) {
+  if (mins < 1) return 'now';
+  if (mins < 60) return `in ${mins} min`;
+  const h = Math.floor(mins / 60), m = mins % 60;
+  return `in ${h}h${m ? ` ${m}m` : ''}`;
+}
+function renderGlance({ day, todays, mains, done, soon, openSides }) {
+  const n = now();
+  // minutes into the game day (after midnight but before the day ends counts as late evening)
+  let mins = n.getHours() * 60 + n.getMinutes();
+  if (dayKey(n) !== day) mins += 24 * 60;
+  const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+  const nextToday = todays.filter(i => !i.done && i.time && toMin(i.time) >= mins - 5).sort(byTime)[0];
+  let up;
+  if (nextToday) up = { t: nextToday.title, s: `${fmtTime(nextToday.time)} · ${untilText(toMin(nextToday.time) - mins)}`, id: nextToday.id, rc: regionColor(nextToday.region) };
+  else if (soon[0]) up = { t: soon[0].title, s: `${soon[0].date === addDays(day, 1) ? 'Tomorrow' : fmtDay(soon[0].date)}${soon[0].time ? ' · ' + fmtTime(soon[0].time) : ''}`, id: soon[0].id, rc: regionColor(soon[0].region) };
+  else up = { t: 'Nothing scheduled', s: 'Clear for now', id: '', rc: 'var(--c3)' };
+
+  const overdue = state.items.filter(i => isOverdue(i, day)).length;
+  const left = mains.length - done;
+  const perksDone = state.habits.filter(h => h.days.includes(day)).length;
+  const wkMain = soon.filter(i => i.type === 'main').length;
+  const tile = (go, key, num, label, sub = '', cls = '') => `<button type="button" class="gt ${cls}" data-act="glance" data-go="${go}"><span class="gt-k">${esc(key)}</span><b>${num}</b><span class="gt-s">${esc(label)}</span>${sub ? `<span class="gt-x">${esc(sub)}</span>` : ''}</button>`;
+  const pct = mains.length ? Math.round(100 * done / mains.length) : 0;
+  $('glance').innerHTML =
+    `<button type="button" class="gt up" data-act="glance" data-go="${up.id ? 'item:' + esc(up.id) : 'cal'}" style="--rc:${esc(up.rc)}"><span class="gt-k">Up next</span><span class="up-t">${esc(up.t)}</span><span class="gt-s">${esc(up.s)}</span></button>` +
+    `<button type="button" class="gt" data-act="glance" data-go="main-wrap"><span class="gt-k">Main quests</span><b>${done}<small>/${mains.length}</small></b><span class="gt-s">${mains.length ? (left ? `${left} left` : 'All done') : 'None today'}</span><span class="bar thin"><i style="width:${pct}%"></i></span></button>` +
+    tile('main-wrap', 'Overdue', overdue, overdue ? 'Needs a new date' : 'All caught up', '', overdue ? 'warn' : '') +
+    tile('soon-wrap', 'Next 7 days', soon.length, `${wkMain} main quest${wkMain === 1 ? '' : 's'}`) +
+    tile('side-wrap', 'Side quests', openSides, 'Open, no deadline') +
+    tile('perk-wrap', 'Perks', `${perksDone}<small>/${state.habits.length}</small>`, 'Done today', '', 'd-tile');
+}
+
+// Seven days from today, with a dot per item in its region color. Tap a day to open it on the calendar.
+function renderWeekStrip(day) {
+  $('wk-strip').innerHTML = Array.from({ length: 7 }, (_, k) => {
+    const d = addDays(day, k), its = itemsOn(state, d).sort(byTime);
+    const open = its.filter(i => !i.done).length;
+    const dots = its.slice(0, 6).map(i => `<i class="${i.done ? 'x' : ''} ${i.type === 'main' ? 'm' : ''}" style="--rc:${esc(regionColor(i.region))}"></i>`).join('');
+    return `<button type="button" class="wd ${k === 0 ? 'now' : ''}" data-act="wk-day" data-day="${d}" aria-label="${esc(fmtDay(d))}, ${its.length} items">
+      <small>${k === 0 ? 'Today' : dowName(d)}</small><b>${fromKey(d).getDate()}</b><span class="wd-dots">${dots}</span><em>${its.length ? `${open || '✓'}` : '·'}</em></button>`;
+  }).join('');
 }
 
 // ---------- quick add (Today) ----------
@@ -879,6 +936,18 @@ document.addEventListener('click', e => {
     case 'pick':
       ui.calSel = btn.dataset.day; renderCal();
       break;
+    case 'wk-day':
+      ui.calSel = btn.dataset.day; ui.calView = 'week'; location.hash = '#cal';
+      break;
+    case 'glance': {
+      const go = btn.dataset.go;
+      if (go === 'cal') { location.hash = '#cal'; break; }
+      const target = go.startsWith('item:') ? document.querySelector(`#s-stat .item[data-id="${CSS.escape(go.slice(5))}"]`) : $(go);
+      if (!target) break;
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (target.classList.contains('item')) { target.classList.add('flash'); setTimeout(() => target.classList.remove('flash'), 1400); }
+      break;
+    }
     case 'setup-sec': ui.setupSec = btn.dataset.sec; renderSetup(); window.scrollTo(0, 0); break;
     case 'setup-back': ui.setupSec = null; renderSetup(); window.scrollTo(0, 0); break;
     case 'theme':
@@ -1146,7 +1215,7 @@ save(state);
   const lv = levelInfo(state.stats.xp), d = tday();
   const due = state.items.filter(i => i.type === 'main' && !i.done && i.date && i.date <= d).length;
   boot([
-    'OUTPOST OS v0.11  ·  PERSONAL TERMINAL',
+    'OUTPOST OS v0.12  ·  PERSONAL TERMINAL',
     '(C) 2026 OUTPOST COUNCIL. NO WARRANTY. MAYBE SOME.',
     '',
     `> MEMORY CHECK ............ OK`,

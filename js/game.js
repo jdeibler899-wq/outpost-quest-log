@@ -97,8 +97,22 @@ export function today(state, now = new Date()) {
   return gameDay(now, state.settings.dayEnd);
 }
 
+// Anything you still have to do whose day has passed stays on Today until it's
+// done or moved: main and side quests and reminders. Events just happened, so
+// they drop off.
 export function isOverdue(item, day) {
-  return !item.repeat && !item.done && item.type === 'main' && item.date && item.date < day;
+  return !item.repeat && !item.done && item.type !== 'event' && item.type !== 'review' && !!item.date && item.date < day;
+}
+
+// Move an item to a new day and/or time. A new date today or later is a fresh
+// deadline: the miss is forgiven for scoring, so finishing it pays in full.
+export function reschedule(item, date, time, day) {
+  if (date !== undefined) {
+    if (date !== item.date && (!date || date >= day)) item.penalized = null;
+    item.date = date;
+  }
+  if (time !== undefined) item.time = time;
+  return item;
 }
 
 // Does this item show up on `day`? One-off items on their date, recurring ones on each occurrence.

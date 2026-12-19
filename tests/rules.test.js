@@ -109,3 +109,22 @@ test('places become their own field; teaching and grading file under work', asyn
   assert.equal(parseChunk('grade essays tomorrow', now).region, 'work');
   assert.equal(parseChunk('teach period 3 lesson on monday', now).region, 'work');
 });
+
+import { isOverdue as _isOverdue, reschedule as _reschedule } from '../js/game.js';
+test('missed tasks stay overdue until done or moved, events drop off', () => {
+  const day = '2026-12-18';
+  assert.equal(_isOverdue({ type: 'side', date: '2026-12-17' }, day), true);
+  assert.equal(_isOverdue({ type: 'reminder', date: '2026-12-10' }, day), true);
+  assert.equal(_isOverdue({ type: 'main', date: '2026-12-17' }, day), true);
+  assert.equal(_isOverdue({ type: 'event', date: '2026-12-17' }, day), false);
+  assert.equal(_isOverdue({ type: 'side', date: '2026-12-17', done: true }, day), false);
+  assert.equal(_isOverdue({ type: 'side' }, day), false);
+  assert.equal(_isOverdue({ type: 'main', date: day }, day), false);
+});
+test('reschedule moves the day, keeps or sets the time, and forgives the miss', () => {
+  const it = { type: 'main', date: '2026-12-16', time: '09:00', penalized: '2026-12-16' };
+  _reschedule(it, '2026-12-19', undefined, '2026-12-18');
+  assert.equal(it.date, '2026-12-19'); assert.equal(it.time, '09:00'); assert.equal(it.penalized, null);
+  _reschedule(it, undefined, '15:30', '2026-12-18');
+  assert.equal(it.time, '15:30');
+});

@@ -1,6 +1,6 @@
 import { dayKey, addDays, fromKey, weekStart, fmtDay, fmtTime, fmtHour, dowName, MONTHS_LONG, gameDay } from './dates.js';
 import { sortInput, parseChunk } from './parser.js';
-import { RULES, TYPES, newState, levelInfo, missCost, complete, habitCheck, fortify, rollover, weekReport, weekSummaryText, today, isOverdue, pickBonus, DEFAULT_REGIONS, REGION_COLORS, itemsOn } from './game.js';
+import { RULES, TYPES, newState, levelInfo, missCost, complete, habitCheck, fortify, rollover, weekReport, weekSummaryText, today, isOverdue, pickBonus, DEFAULT_REGIONS, REGION_COLORS, itemsOn, instance, reschedule } from './game.js';
 import { ICONS, iconFor, iconSvg } from './icons.js';
 import { mapsUrl, attachPlaceBox } from './places.js';
 import * as notify from './notify.js';
@@ -115,7 +115,7 @@ function whereIs(it) {
   if (it.type === 'review') return { text: 'in Needs review on Capture', tab: 'add' };
   const d = it.repeat ? (occursOn(it.repeat, it.date, day) ? day : it.date) : it.date;
   if (!d) return { text: 'in Side quests on Today', tab: 'stat' };
-  if (d === day) return { text: it.type === 'main' ? 'in Main quests today' : 'in Also today', tab: 'stat' };
+  if (d === day) return { text: it.time ? `on Today at ${fmtTime(it.time)}` : 'on Today, under Anytime', tab: 'stat' };
   if (d <= addDays(day, 7)) return { text: `in Coming up, ${fmtDay(d)}`, tab: 'stat', day: d };
   return { text: `on the calendar, ${fmtDay(d)}`, tab: 'cal', day: d };
 }
@@ -149,11 +149,11 @@ function applySettings() {
 }
 
 // ---------- item rows ----------
-function itemRow(it, { showDate = false, cls = '' } = {}) {
+function itemRow(it, { showDate = false, cls = '', tag = false, whenText = null, flag = '', move = false } = {}) {
   const day = tday();
   const late = isOverdue(it, day);
   const when = it.done ? 'Done' : late ? 'Overdue' : showDate && it.date && !it.occ ? `${dowName(it.date)} ${fmtTime(it.time)}` : it.time ? fmtTime(it.time) : '';
-  let meta = [regionName(it.region), TYPES[it.type]].join(' · ');
+  let meta = tag ? regionName(it.region) : [regionName(it.region), TYPES[it.type]].join(' · ');
   if (it.files?.length) meta += ` · ${it.files.length} file${it.files.length > 1 ? 's' : ''}`;
   if (it.repeat) {
     const t = track(it, day);
@@ -162,63 +162,79 @@ function itemRow(it, { showDate = false, cls = '' } = {}) {
   return `<div class="item ${it.done ? 'done' : ''} ${late ? 'late' : ''} ${it.repeat ? 'rpt' : ''} ${cls}" style="--rc:${esc(regionColor(it.region))}" data-id="${esc(it.id)}"${it.occ ? ` data-occ="${it.occ}"` : ''}>
     <button class="chk" type="button" data-act="done" aria-label="${it.done ? 'Mark not done' : 'Mark done'}: ${esc(it.title)}">${CHECK}</button>
     <span class="ico" title="${esc(ICONS[iconFor(it)][0])}">${iconSvg(iconFor(it))}</span>
-    <div class="mid"><button class="grow" type="button" data-act="edit"><div class="ttl">${esc(it.title)}</div><div class="meta">${esc(meta)}</div></button>${placeLink(it.place, it.geo)}</div>
-    ${linkButtons(it.links)}<div class="when">${esc(when)}</div></div>`;
+    <div class="mid"><button class="grow" type="button" data-act="edit"><div class="ttl">${flag ? `<span class="qtag t-next">${esc(flag)}</span>` : ''}${tag ? `<span class="qtag t-${esc(it.type)}">${esc(TAG[it.type] || TYPES[it.type])}</span>` : ''}${esc(it.title)}</div><div class="meta">${esc(meta)}</div></button>${placeLink(it.place, it.geo)}</div>
+    ${linkButtons(it.links)}<div class="when">${esc(whenText ?? when)}${move ? `<button type="button" class="mv" data-act="qmenu" aria-label="Reschedule ${esc(it.title)}">Move</button>` : ''}</div></div>`;
 }
 const empty = t => `<div class="empty">${esc(t)}</div>`;
+const TAG = { main: 'Main', side: 'Side', event: 'Event', reminder: 'Reminder' };
+const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+// Minutes into the game day: after midnight but before the day ends counts as late evening.
+function nowMins(day) {
+  const n = now();
+  return n.getHours() * 60 + n.getMinutes() + (dayKey(n) === day ? 0 : 24 * 60);
+}
+
+// Today as one timeline: overdue first, then everything with a time in order
+// (with a "now" line and the next thing flagged), then the things with no time.
+function renderTimeline(day, items) {
+  const mins = nowMins(day);
+  const late = items.filter(i => isOverdue(i, day));
+  const timed = items.filter(i => !late.includes(i) && i.time).sort(byTime);
+  const anytime = items.filter(i => !late.includes(i) && !i.time)
+    .sort((a, b) => (a.done - b.done) || ((a.type !== 'main') - (b.type !== 'main')));
+  const next = timed.find(i => !i.done && toMin(i.time) >= mins - 5);
+  const slot = (t, i, o = {}) => `<div class="tl-row ${o.cls || ''}"><div class="tl-t">${t}</div>${itemRow(i, { tag: true, ...o.row })}</div>`;
+  let html = '';
+  if (late.length) html += `<div class="dayhd warn">Still to do · missed earlier</div>` + late.map(i => slot(i.date === addDays(day, -1) ? 'Yest.' : esc(dowName(i.date)), i, { cls: 'late', row: { whenText: `Was ${i.date === addDays(day, -1) ? 'yesterday' : dowName(i.date)}`, move: true } })).join('');
+  if (timed.length) {
+    let nowShown = false;
+    const nowLine = () => `<div class="tl-now" role="separator"><span>Now · ${esc(fmtTime(`${String(Math.floor(mins / 60) % 24).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`))}</span></div>`;
+    for (const i of timed) {
+      const m = toMin(i.time);
+      if (!nowShown && (i === next || m >= mins)) { html += nowLine(); nowShown = true; }
+      const isNext = i === next;
+      html += slot(esc(fmtTime(i.time).replace(' ', '\u00a0')), i, isNext
+        ? { cls: 'next', row: { cls: 'nx', whenText: untilText(m - mins), flag: 'Next' } }
+        : !i.done && m < mins - 5
+          ? { cls: 'past', row: { whenText: i.type === 'event' ? '' : `${agoText(mins - m)} late`, move: i.type !== 'event' && !i.repeat } }
+          : { row: { whenText: i.done ? 'Done' : '' } });
+    }
+    if (!nowShown) html += nowLine();
+  }
+  if (anytime.length) html += `<div class="dayhd">Anytime today</div>` + anytime.map(i => slot('', i, { row: { whenText: i.done ? 'Done' : '' } })).join('');
+  return html || empty('Nothing on today. Add something above.');
+}
 
 // ---------- STAT ----------
 function renderStat() {
   inbox.refresh();
   const day = tday(), s = state.stats, set = state.settings;
   $('stat-date').textContent = `${fmtDay(day)} · day ends ${fmtHour(set.dayEnd)}`;
-  const lv = levelInfo(s.xp);
-  $('stat-rank').textContent = rankFor(lv.level);
-  $('stat-level').textContent = `Lv ${lv.level} · ${lv.into}/${lv.need} XP`;
-  $('stat-xpbar').style.width = lv.pct + '%';
-  countTo($('stat-scrip'), s.scrip, v => `${v} scrip`);
-  countTo($('hap'), s.happiness);
-  $('hap-box').title = `Happiness ${s.happiness} of 100. A miss now costs -${missCost(s.missStreak)}`;
-  $('hap-box').classList.toggle('low', s.happiness < 30);
-  $('thr-box').title = `Threat ${s.threat} of 100. A raid hits at 100`;
-  countTo($('thr'), s.threat);
-  $('thr-box').classList.toggle('alarm', s.threat >= 60);
-  const f = $('fortify');
-  f.classList.toggle('hide', s.threat <= 0);
-  f.disabled = s.scrip < RULES.fortifyCost;
-  f.textContent = `Fortify · ${RULES.fortifyCost} scrip → threat -${RULES.fortifyAmount}`;
+  renderHud(day);
 
   const bonusId = state.bonus?.day === day ? state.bonus.itemId : null;
   const todays = itemsOn(state, day);
   const mains = [...state.items.filter(i => i.type === 'main' && !i.repeat && ((!i.done && i.date && i.date <= day) || i.doneDay === day && i.date && i.date <= day)),
     ...todays.filter(i => i.repeat && i.type === 'main')].sort(byTime);
   const done = mains.filter(i => i.done).length;
-  $('main-head').textContent = `Main quests · ${done} of ${mains.length} done`;
+  $('main-head').textContent = 'Today · by time';
+  $('main-sub').textContent = mains.length ? `${done} of ${mains.length} main quests done` : '';
   const pct = mains.length ? done / mains.length : 0;
   $('ring').innerHTML = `<svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="18" class="bg"/><circle cx="22" cy="22" r="18" class="fg" style="stroke-dashoffset:${(113.1 * (1 - pct)).toFixed(1)}"/></svg><b>${mains.length ? Math.round(pct * 100) + '%' : '—'}</b>`;
   $('ring').title = `${done} of ${mains.length} main quests done today`;
   const next = state.items.filter(i => i.type === 'main' && !i.repeat && !i.done && i.date > day).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))[0];
-  $('main-list').innerHTML = (mains.length ? mains.map(i => itemRow(i)).join('') : empty('No main quests due today.')) +
-    (next ? `<div class="meta">Next up: ${esc(next.title)} · ${esc(fmtDay(next.date))}</div>` : '');
-
-  // bonus quest
-  const b = bonusId && state.items.find(i => i.id === bonusId);
-  const bb = $('bonus-box');
-  if (!b) bb.innerHTML = '';
-  else if (!state.bonus.accepted) {
-    bb.innerHTML = `<div class="box dash row"><div><div class="lbl">Bonus quest · leaves at ${esc(fmtHour(set.dayEnd))}</div><div class="ttl" style="margin-top:3px">${esc(b.title)}</div><div class="meta">+${RULES.reward.bonus.xp} XP · +${RULES.reward.bonus.scrip} scrip</div></div><button class="btn out" type="button" data-act="accept">Accept</button></div>`;
-  } else {
-    bb.innerHTML = `<div class="lbl" style="margin-bottom:8px">Bonus quest</div>` + itemRow(b);
-  }
-
-  const others = todays.filter(i => i.type === 'event' || i.type === 'reminder').sort(byTime);
-  $('other-wrap').classList.toggle('hide', !others.length);
-  $('other-list').innerHTML = others.map(i => itemRow(i)).join('');
+  const daySides = todays.filter(i => i.type === 'side' && i.id !== (state.bonus?.accepted ? bonusId : null));
+  const dayOthers = todays.filter(i => i.type === 'event' || i.type === 'reminder');
+  const lateOthers = state.items.filter(i => i.type !== 'main' && isOverdue(i, day));
+  const bonus = state.bonus?.accepted && bonusId && state.items.find(i => i.id === bonusId && (!i.done || i.doneDay === day));
+  ui.bonusId = bonus ? bonus.id : null;
+  $('main-list').innerHTML = renderTimeline(day, [...mains, ...daySides, ...dayOthers, ...lateOthers, ...(bonus && !daySides.includes(bonus) ? [bonus] : [])]) +
+    (next ? `<div class="meta">Next main quest: ${esc(next.title)} · ${esc(fmtDay(next.date))}</div>` : '');
 
   // coming up: grouped by day so a whole week fits in one glance
   const soon = state.items.filter(i => !i.repeat && !i.done && i.type !== 'review' && i.date > day && i.date <= addDays(day, 7))
     .sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));
-  const SOON_MAX = 12;
+  const SOON_MAX = 16;
   let html = '', last = '';
   for (const i of soon.slice(0, SOON_MAX)) {
     if (i.date !== last) { last = i.date; html += `<div class="dayhd">${esc(i.date === addDays(day, 1) ? 'Tomorrow' : fmtDay(i.date))}</div>`; }
@@ -229,28 +245,24 @@ function renderStat() {
     : empty('Nothing scheduled in the next 7 days.');
   renderWeekStrip(day);
 
-  const sides = [...todays.filter(i => i.repeat && i.type === 'side'),
-    ...state.items.filter(i => i.type === 'side' && !i.repeat && !i.done && i.id !== (state.bonus?.accepted ? bonusId : null))];
+  // side quests with no day (today's dated ones are already in the timeline)
+  const sides = state.items.filter(i => i.type === 'side' && !i.repeat && !i.done && (!i.date || i.date > day) && i.id !== (state.bonus?.accepted ? bonusId : null));
   const openSides = sides.filter(i => !i.done).length;
   const SIDE_MAX = 8;
   $('side-count').textContent = openSides ? `${openSides} open` : '';
   $('side-list').innerHTML = sides.length ? sides.slice(0, SIDE_MAX).map(i => itemRow(i, { showDate: true })).join('') + (sides.length > SIDE_MAX ? `<div class="meta">+${sides.length - SIDE_MAX} more</div>` : '') : empty('No side quests. Things without a deadline land here.');
 
-  // perks: one slim row each, tap the circle when done today
-  $('perk-list').innerHTML = state.habits.length ? state.habits.map(h => {
-    const n = Math.min(h.days.length, RULES.perkDays), on = h.days.includes(day);
-    return `<div class="perk prow ${on ? 'today' : ''} ${h.earned ? 'earned' : ''}" data-hid="${esc(h.id)}">
-      <button type="button" class="chk ${on ? 'on' : ''}" data-act="habit" aria-label="${on ? 'Undo today' : 'Done today'}: ${esc(h.name)}">${CHECK}</button>
-      <div class="pmid"><div class="prow-t"><b>${esc(h.perk)}${h.earned ? ' ★' : ''}</b><span>${n}/${RULES.perkDays}</span></div>
-        <div class="meta">${esc(h.name)}${on ? ' · done today' : ''}</div>
-        <div class="bar thin"><i style="width:${Math.round(100 * n / RULES.perkDays)}%"></i></div></div>
-      <button type="button" class="btn pedit" data-act="habit-edit" aria-label="Edit ${esc(h.name)}">Edit</button></div>`;
-  }).join('') : `<div class="empty">Make a habit into a perk: do it on ${RULES.perkDays} days to earn it.</div>`;
-
+  renderDoneToday(day);
+  renderRegionWeek(day);
   renderGlance({ day, todays, mains, done, soon, openSides });
 }
 
 // The strip of tiles at the top of Today: what's next and the counts that matter.
+function agoText(mins) {
+  if (mins < 60) return `${mins}m`;
+  const h = Math.floor(mins / 60), m = mins % 60;
+  return `${h}h${m ? ` ${m}m` : ''}`;
+}
 function untilText(mins) {
   if (mins < 1) return 'now';
   if (mins < 60) return `in ${mins} min`;
@@ -258,20 +270,17 @@ function untilText(mins) {
   return `in ${h}h${m ? ` ${m}m` : ''}`;
 }
 function renderGlance({ day, todays, mains, done, soon, openSides }) {
-  const n = now();
-  // minutes into the game day (after midnight but before the day ends counts as late evening)
-  let mins = n.getHours() * 60 + n.getMinutes();
-  if (dayKey(n) !== day) mins += 24 * 60;
-  const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+  const mins = nowMins(day);
   const nextToday = todays.filter(i => !i.done && i.time && toMin(i.time) >= mins - 5).sort(byTime)[0];
   let up;
-  if (nextToday) up = { t: nextToday.title, s: `${fmtTime(nextToday.time)} · ${untilText(toMin(nextToday.time) - mins)}`, id: nextToday.id, rc: regionColor(nextToday.region) };
+  if (nextToday) up = { t: `${TAG[nextToday.type] || ''} · ${nextToday.title}`, s: `${fmtTime(nextToday.time)} · ${untilText(toMin(nextToday.time) - mins)}`, id: nextToday.id, rc: regionColor(nextToday.region) };
   else if (soon[0]) up = { t: soon[0].title, s: `${soon[0].date === addDays(day, 1) ? 'Tomorrow' : fmtDay(soon[0].date)}${soon[0].time ? ' · ' + fmtTime(soon[0].time) : ''}`, id: soon[0].id, rc: regionColor(soon[0].region) };
   else up = { t: 'Nothing scheduled', s: 'Clear for now', id: '', rc: 'var(--c3)' };
 
   const overdue = state.items.filter(i => isOverdue(i, day)).length;
   const left = mains.length - done;
-  const perksDone = state.habits.filter(h => h.days.includes(day)).length;
+  const doneToday = doneOn(day).length;
+  const xpToday = doneOn(day).reduce((n, d) => n + (d.it.reward?.xp || 0), 0) + state.habits.filter(h => h.days.includes(day)).length * RULES.reward.habit.xp;
   const wkMain = soon.filter(i => i.type === 'main').length;
   const tile = (go, key, num, label, sub = '', cls = '') => `<button type="button" class="gt ${cls}" data-act="glance" data-go="${go}"><span class="gt-k">${esc(key)}</span><b>${num}</b><span class="gt-s">${esc(label)}</span>${sub ? `<span class="gt-x">${esc(sub)}</span>` : ''}</button>`;
   const pct = mains.length ? Math.round(100 * done / mains.length) : 0;
@@ -281,7 +290,7 @@ function renderGlance({ day, todays, mains, done, soon, openSides }) {
     tile('main-wrap', 'Overdue', overdue, overdue ? 'Needs a new date' : 'All caught up', '', overdue ? 'warn' : '') +
     tile('soon-wrap', 'Next 7 days', soon.length, `${wkMain} main quest${wkMain === 1 ? '' : 's'}`) +
     tile('side-wrap', 'Side quests', openSides, 'Open, no deadline') +
-    tile('perk-wrap', 'Perks', `${perksDone}<small>/${state.habits.length}</small>`, 'Done today', '', 'd-tile');
+    tile('done-wrap', 'Done today', doneToday, doneToday ? `+${xpToday} XP earned` : 'Nothing yet', '', 'd-tile');
 }
 
 // Seven days from today, with a dot per item in its region color. Tap a day to open it on the calendar.
@@ -294,6 +303,209 @@ function renderWeekStrip(day) {
       <small>${k === 0 ? 'Today' : dowName(d)}</small><b>${fromKey(d).getDate()}</b><span class="wd-dots">${dots}</span><em>${its.length ? `${open || '✓'}` : '·'}</em></button>`;
   }).join('');
 }
+
+// ---------- HUD: the game layer, all in the header ----------
+const HUD_ICO = {
+  hap: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 14c1 1.6 2.4 2.4 4 2.4s3-.8 4-2.4M9 9.5v.5M15 9.5v.5"/></svg>',
+  thr: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/></svg>',
+  scrip: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/></svg>',
+  star: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6-4.5-4.2 6.1-.7z"/></svg>',
+};
+function renderHud(day) {
+  const s = state.stats, set = state.settings, lv = levelInfo(s.xp);
+  const canFort = s.threat > 0;
+  let html = `<div class="hud-row hud-stats">
+    <div class="hp lvl" title="${esc(`${lv.into} of ${lv.need} XP to level ${lv.level + 1}`)}"><span class="rk">${esc(rankFor(lv.level))}</span><span class="lv">Lv ${lv.level}</span><span class="xpbar" aria-hidden="true"><i style="width:${lv.pct}%"></i></span><span class="xp">${lv.into}/${lv.need} XP</span></div>
+    <div class="hp hap ${s.happiness < 30 ? 'low' : ''}" title="${esc(`Happiness ${s.happiness} of 100. A miss now costs -${missCost(s.missStreak)}`)}">${HUD_ICO.hap}<b>${s.happiness}</b><small>happy</small></div>
+    <div class="hp thr ${s.threat >= 60 ? 'alarm' : ''}" title="${esc(`Threat ${s.threat} of 100. A raid hits at 100`)}">${HUD_ICO.thr}<b>${s.threat}</b><small>threat</small>${canFort ? `<button type="button" class="hp-btn" data-act="fortify" ${s.scrip < RULES.fortifyCost ? 'disabled' : ''} title="${esc(`Spend ${RULES.fortifyCost} scrip to drop threat by ${RULES.fortifyAmount}`)}">Fortify −${RULES.fortifyAmount}</button>` : ''}</div>
+    <div class="hp scrip" title="Scrip pays for fortifying">${HUD_ICO.scrip}<b>${s.scrip}</b><small>scrip</small></div>
+  </div>`;
+  const perks = state.habits.map(h => {
+    const n = Math.min(h.days.length, RULES.perkDays), on = h.days.includes(day);
+    return `<div class="hp perk ${on ? 'on' : ''} ${h.earned ? 'earned' : ''}" data-hid="${esc(h.id)}" style="--p:${Math.round(100 * n / RULES.perkDays)}%">
+      <button type="button" class="pk-chk" data-act="habit" aria-label="${esc(`${on ? 'Undo today' : 'Done today'}: ${h.name}`)}">${CHECK}</button>
+      <button type="button" class="pk-n" data-act="habit-edit" title="${esc(`${h.name} · ${n} of ${RULES.perkDays} days`)}">${esc(h.perk)}${h.earned ? ' ★' : ''}<small>${n}/${RULES.perkDays}</small></button></div>`;
+  }).join('');
+  const bonusId = state.bonus?.day === day ? state.bonus.itemId : null;
+  const b = bonusId && !state.bonus.accepted && state.items.find(i => i.id === bonusId);
+  html += `<div class="hud-row hud-perks"><span class="hud-k">Perks</span>${perks}<button type="button" class="hp add" data-act="new-perk" aria-label="New perk">+</button>${b ? `<div class="hp bonus" title="${esc(`Bonus quest, leaves at ${fmtHour(set.dayEnd)}`)}">${HUD_ICO.star}<span class="bn-t"><small>Bonus · +${RULES.reward.bonus.xp} XP</small>${esc(b.title)}</span><button type="button" class="hp-btn" data-act="accept">Accept</button></div>` : ''}</div>`;
+  $('hud').innerHTML = html;
+}
+
+// What got finished today, newest first: one-offs and today's repeats.
+function doneOn(day) {
+  const one = state.items.filter(i => !i.repeat && i.done && i.doneDay === day).map(i => ({ it: i, at: i.doneAt || 0 }));
+  const rep = state.items.filter(i => i.repeat && i.hits?.[day]).map(i => ({ it: instance(i, day), at: i.hits[day].at || 0 }));
+  return [...one, ...rep].sort((a, b) => b.at - a.at);
+}
+function renderDoneToday(day) {
+  const list = doneOn(day), hab = state.habits.filter(h => h.days.includes(day));
+  $('done-count').textContent = list.length + hab.length ? `${list.length + hab.length} done` : '';
+  const t = at => at ? new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+  $('done-list').innerHTML = list.length || hab.length
+    ? list.slice(0, 10).map(({ it, at }) => `<div class="dn" data-id="${esc(it.id)}"${it.occ ? ` data-occ="${it.occ}"` : ''} style="--rc:${esc(regionColor(it.region))}"><i aria-hidden="true">${CHECK}</i><span>${esc(it.title)}</span><em>${esc(t(at))}</em></div>`).join('')
+      + hab.map(h => `<div class="dn hb"><i aria-hidden="true">${CHECK}</i><span>${esc(h.name)} <small>· ${esc(h.perk)}</small></span><em>perk</em></div>`).join('')
+      + (list.length > 10 ? `<div class="meta">+${list.length - 10} more</div>` : '')
+    : empty('Nothing finished yet today.');
+}
+// How each region is doing this week: done out of everything scheduled.
+function renderRegionWeek(day) {
+  const ws = weekStart(day), by = {};
+  for (let k = 0; k < 7; k++) for (const i of itemsOn(state, addDays(ws, k))) {
+    const r = by[i.region] ||= { n: 0, d: 0 }; r.n++; if (i.done) r.d++;
+  }
+  const rows = state.settings.regions.filter(r => by[r.id]).map(r => ({ ...r, ...by[r.id] })).sort((a, b) => b.n - a.n);
+  $('reg-bars').innerHTML = rows.length ? rows.map(r => `<div class="rb" style="--rc:${esc(r.color)}"><span class="rb-n">${esc(r.name)}</span><span class="rb-bar"><i style="width:${Math.round(100 * r.d / r.n)}%"></i></span><span class="rb-c">${r.d}/${r.n}</span></div>`).join('')
+    : empty('Nothing scheduled this week yet.');
+}
+
+// ---------- quick menu: right-click or long-press anything ----------
+const pad2 = n => String(n).padStart(2, '0');
+const hm = m => `${pad2(Math.floor(m / 60) % 24)}:${pad2(m % 60)}`;
+function moveChoices(it) {
+  const day = tday(), mins = nowMins(day);
+  const later = Math.min(Math.ceil((mins + 60) / 15) * 15, 23 * 60 + 45);
+  const sat = (() => { let d = addDays(day, 1); while (fromKey(d).getDay() !== 6) d = addDays(d, 1); return d; })();
+  const base = it.date && it.date > day ? it.date : day;
+  const out = [];
+  if (mins < 23 * 60) out.push(['Later today', day, hm(later), fmtTime(hm(later))]);
+  if (mins < 19 * 60) out.push(['Tonight', day, '19:00', '7:00 PM']);
+  out.push(['Tomorrow', addDays(day, 1), undefined, dowName(addDays(day, 1))]);
+  out.push(['Weekend', sat, undefined, fmtDay(sat)]);
+  out.push(['Next week', addDays(base, 7), undefined, fmtDay(addDays(base, 7))]);
+  if (it.type === 'side' && it.date) out.push(['No date', '', '', 'Side quest list']);
+  return out;
+}
+let qm = null;
+function closeQuick() { if (!qm) return; const el = qm.el; qm = null; el.classList.add('out'); setTimeout(() => el.remove(), 160); }
+function openQuick(it, x, y, { focusMove = false, touch = false } = {}) {
+  closeQuick();
+  const day = tday(), rpt = !!it.repeat;
+  const el = document.createElement('div');
+  el.className = 'qm'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', `Quick edit: ${it.title}`);
+  const late = isOverdue(it, day);
+  const types = ['main', 'side', 'event', 'reminder'];
+  el.innerHTML = `<div class="qm-in">
+    <div class="qm-hd" style="--rc:${esc(regionColor(it.region))}"><input class="qm-title" value="${esc(it.title)}" aria-label="Title" autocomplete="off"><button type="button" class="qm-x" data-q="close" aria-label="Close">×</button></div>
+    ${late ? `<div class="qm-late">Missed ${esc(fmtDay(it.date))}. Still on your list. Pick a new time or just finish it.</div>` : ''}
+    <div class="qm-seg" role="radiogroup" aria-label="Type">${types.map(t => `<button type="button" role="radio" aria-checked="${it.type === t}" class="${it.type === t ? 'on' : ''}" data-q="type" data-v="${t}">${TAG[t]}</button>`).join('')}</div>
+    <div class="qm-when">${rpt ? `<span class="qm-rpt">↻ ${esc(repeatText(it.repeat, it.date))}</span>` : `<label><span>Day</span><input type="date" class="qm-date" value="${esc(it.date || '')}"></label>`}<label><span>Time</span><input type="time" class="qm-time" value="${esc(it.time || '')}"></label></div>
+    ${rpt ? '' : `<div class="qm-k">Move to</div><div class="qm-move">${moveChoices(it).map(([l, d, t, sub], k) => `<button type="button" data-q="move" data-k="${k}"><b>${esc(l)}</b><small>${esc(sub)}</small></button>`).join('')}</div>`}
+    <div class="qm-k">Region</div>
+    <div class="qm-reg">${state.settings.regions.map(r => `<button type="button" class="${r.id === it.region ? 'on' : ''}" data-q="region" data-v="${esc(r.id)}" style="--rc:${esc(r.color)}"><i></i>${esc(r.name)}</button>`).join('')}</div>
+    <div class="qm-acts">
+      <button type="button" class="btn pri" data-q="done">${it.done && !rpt ? 'Mark not done' : 'Done'}</button>
+      <button type="button" class="btn" data-q="full">Details…</button>
+      <button type="button" class="btn" data-q="dup">Copy</button>
+      <button type="button" class="btn qm-del" data-q="del">Delete</button>
+    </div></div>`;
+  document.body.append(el);
+  const choices = rpt ? [] : moveChoices(it);
+  qm = { el, id: it.id };
+  // place it: a bottom sheet on phones, next to the pointer on bigger screens
+  const sheetMode = matchMedia('(max-width:640px)').matches;
+  el.classList.toggle('sheet', sheetMode);
+  if (!sheetMode) {
+    const r = { width: el.offsetWidth, height: el.offsetHeight }, W = innerWidth, H = innerHeight;
+    el.style.left = Math.max(10, Math.min(x, W - r.width - 10)) + 'px';
+    el.style.top = Math.max(10, Math.min(y, H - r.height - 10)) + 'px';
+    el.style.transformOrigin = `${x < W - r.width ? 'left' : 'right'} ${y < H - r.height ? 'top' : 'bottom'}`;
+  }
+  requestAnimationFrame(() => el.classList.add('on'));
+  // after a long-press the finger is still down: ignore it lifting off over the menu
+  if (touch) { el.style.pointerEvents = 'none'; setTimeout(() => { el.style.pointerEvents = ''; }, 450); }
+  const cur = () => state.items.find(i => i.id === qm?.id);
+  const save = (msg = 'Saved') => { commit(msg); };
+  const title = el.querySelector('.qm-title');
+  title.addEventListener('change', () => { const i = cur(), v = title.value.trim(); if (i && v && v !== i.title) { i.title = v; save(); } });
+  title.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); title.blur(); closeQuick(); } });
+  el.querySelector('.qm-date')?.addEventListener('change', e => { const i = cur(); if (i) { reschedule(i, e.target.value || '', undefined, tday()); pickBonus(state, tday()); save(e.target.value ? `Moved to ${fmtDay(e.target.value)}` : 'Date cleared'); } });
+  el.querySelector('.qm-time').addEventListener('change', e => { const i = cur(); if (i) { reschedule(i, undefined, e.target.value || '', tday()); save(e.target.value ? `Time set to ${fmtTime(e.target.value)}` : 'Time cleared'); } });
+  el.addEventListener('click', e => {
+    const b = e.target.closest('[data-q]'); if (!b) return;
+    const i = cur(); if (!i) return closeQuick();
+    switch (b.dataset.q) {
+      case 'close': closeQuick(); break;
+      case 'type':
+        i.type = b.dataset.v; pickBonus(state, tday()); save(`Now a ${TYPES[i.type].toLowerCase()}`);
+        el.querySelectorAll('[data-q=type]').forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-checked', on); });
+        break;
+      case 'region':
+        i.region = b.dataset.v; save(`Moved to ${regionName(i.region)}`);
+        el.querySelectorAll('[data-q=region]').forEach(x => x.classList.toggle('on', x === b));
+        el.querySelector('.qm-hd').style.setProperty('--rc', regionColor(i.region));
+        break;
+      case 'move': {
+        const [label, d, t] = choices[+b.dataset.k];
+        reschedule(i, d, t, tday()); if (!d && i.type === 'side') i.time = '';
+        pickBonus(state, tday()); blip(); closeQuick();
+        commit(`${i.title}: ${label.toLowerCase()}${d ? `, ${fmtDay(d)}` : ''}${i.time ? ` at ${fmtTime(i.time)}` : ''}`);
+        break;
+      }
+      case 'done': {
+        const row = document.querySelector(`.screen.on [data-id="${CSS.escape(i.id)}"] [data-act=done]`);
+        closeQuick();
+        if (row) row.click(); else { const r = complete(state, i.id, now(), null); blip(!!r); commit(r ? rewardText(r) : 'Marked not done'); }
+        break;
+      }
+      case 'full': closeQuick(); { const r = document.querySelector(`.screen.on [data-id="${CSS.escape(i.id)}"] [data-act=edit]`); if (r) r.click(); else openEdit(i); } break;
+      case 'dup': {
+        const c = JSON.parse(JSON.stringify(i));
+        Object.assign(c, { id: uid(), created: Date.now(), done: false, doneDay: null, doneAt: null, reward: null, penalized: null, title: i.title + ' (copy)' });
+        if (c.repeat) c.hits = {};
+        state.items.push(c); closeQuick(); commit('Duplicated');
+        break;
+      }
+      case 'del':
+        closeQuick(); state.items = state.items.filter(x => x !== i); commit(`Deleted ${i.title}`);
+        break;
+    }
+  });
+  if (focusMove) el.querySelector('.qm-move button')?.focus({ preventScroll: true });
+  else if (!sheetMode && !touch) title.focus({ preventScroll: true });
+}
+const quickTarget = t => {
+  const row = t.closest('.screen [data-id]');
+  if (!row || t.closest('.qm')) return null;
+  const it = state.items.find(i => i.id === row.dataset.id);
+  return it && it.type !== 'review' ? it : null;
+};
+document.addEventListener('contextmenu', e => {
+  if (e.target.closest('input,textarea,select,a[href^=http]')) return;
+  const perk = e.target.closest('.hud [data-hid]');
+  if (perk) { e.preventDefault(); habitSheet(state.habits.find(h => h.id === perk.dataset.hid)); return; }
+  const it = quickTarget(e.target);
+  if (!it) return;
+  e.preventDefault();
+  if (Date.now() - (lp.fired || 0) < 700) return; // the long-press already opened it
+  openQuick(it, e.clientX, e.clientY);
+});
+// Long-press on touch: hold still for about half a second.
+const lp = { t: 0, x: 0, y: 0, fired: 0 };
+document.addEventListener('pointerdown', e => {
+  if (qm && !e.target.closest('.qm')) closeQuick();
+  if (e.pointerType === 'mouse') return;
+  const it = quickTarget(e.target), perk = e.target.closest('.hud [data-hid]');
+  if (!it && !perk) return;
+  lp.x = e.clientX; lp.y = e.clientY; clearTimeout(lp.t);
+  const host = e.target.closest('[data-id],[data-hid]');
+  host.classList.add('pressing');
+  lp.host = host;
+  lp.t = setTimeout(() => {
+    host.classList.remove('pressing');
+    lp.fired = Date.now(); buzz(12);
+    const block = ev => { ev.stopPropagation(); ev.preventDefault(); };
+    document.addEventListener('click', block, { capture: true, once: true }); setTimeout(() => document.removeEventListener('click', block, { capture: true }), 500);
+    if (perk) habitSheet(state.habits.find(h => h.id === perk.dataset.hid));
+    else openQuick(it, lp.x, lp.y, { touch: true });
+  }, 480);
+});
+const lpCancel = () => { clearTimeout(lp.t); lp.host?.classList.remove('pressing'); lp.host = null; };
+document.addEventListener('pointermove', e => { if (lp.host && Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > 10) lpCancel(); });
+document.addEventListener('pointerup', lpCancel);
+document.addEventListener('pointercancel', lpCancel);
+addEventListener('scroll', lpCancel, { passive: true });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && qm) { e.preventDefault(); closeQuick(); } });
 
 // ---------- quick add (Today) ----------
 // What you type is sorted live into chips. Each chip opens a small picker; a
@@ -872,6 +1084,16 @@ async function saveFile(filename, data, mime) {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
+function openEdit(it) {
+  editSheet(it, {}, patch => {
+    // moving a missed quest to a new date gives it a fresh deadline
+    if (patch.date !== it.date && (!patch.date || patch.date >= tday())) it.penalized = null;
+    if (patch.repeat) { it.hits ||= {}; it.done = false; it.doneDay = null; } else delete it.repeat;
+    Object.assign(it, patch); if (!patch.repeat) delete it.repeat; for (const k of ['geo', 'alert', 'icon', 'links', 'files']) if (it[k] == null) delete it[k]; pickBonus(state, tday()); commit('Saved');
+  },
+    () => { state.items = state.items.filter(i => i !== it); for (const f of it.files || []) if (!fileUsed(f.id)) dropFile(f.id); commit('Deleted'); });
+}
+
 // ---------- actions ----------
 document.addEventListener('click', e => {
   const btn = e.target.closest('[data-act]');
@@ -896,14 +1118,19 @@ document.addEventListener('click', e => {
       break;
     }
     case 'edit':
+      if (it) openEdit(it);
+      break;
+    case 'qmenu': {
       if (!it) return;
-      editSheet(it, {}, patch => {
-        // moving a missed quest to a new date gives it a fresh deadline
-        if (patch.date !== it.date && (!patch.date || patch.date >= tday())) it.penalized = null;
-        if (patch.repeat) { it.hits ||= {}; it.done = false; it.doneDay = null; } else delete it.repeat;
-        Object.assign(it, patch); if (!patch.repeat) delete it.repeat; for (const k of ['geo', 'alert', 'icon', 'links', 'files']) if (it[k] == null) delete it[k]; pickBonus(state, tday()); commit('Saved');
-      },
-        () => { state.items = state.items.filter(i => i !== it); for (const f of it.files || []) if (!fileUsed(f.id)) dropFile(f.id); commit('Deleted'); });
+      const r = btn.getBoundingClientRect();
+      openQuick(it, r.left, r.bottom + 6, { focusMove: true });
+      break;
+    }
+    case 'fortify':
+      if (fortify(state, now())) { blip(); commit(`Threat -${RULES.fortifyAmount}`); }
+      break;
+    case 'new-perk':
+      habitSheet(null);
       break;
     case 'reg-color': {
       const r = state.settings.regions.find(x => x.id === btn.dataset.reg);
@@ -986,8 +1213,6 @@ $('qa-go').onclick = quickAdd;
   document.addEventListener('pointercancel', () => { if (row) { row.style.transform = ''; row.classList.remove('arm'); row = null; } });
 }
 
-$('fortify').onclick = () => { if (fortify(state, now())) { blip(); commit(`Threat -${RULES.fortifyAmount}`); } };
-$('new-perk').onclick = () => habitSheet(null);
 
 $('sort').onclick = () => {
   const text = $('cap-text').value.trim();
@@ -1022,6 +1247,13 @@ document.addEventListener('keydown', e => {
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !typing && !sheet.open) { e.preventDefault(); undo(); return; }
   if (e.key === '/' && !typing && !sheet.open) { e.preventDefault(); location.hash = 'stat'; setTimeout(() => $('qa').focus(), 50); return; }
+  // Option+Command (or Ctrl+Alt) with the arrow keys steps through the screens.
+  if ((e.metaKey || e.ctrlKey) && e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !sheet.open) {
+    e.preventDefault(); closeQuick();
+    const k = TABS.indexOf(ui.tab), n = TABS.length;
+    location.hash = TABS[(k + (e.key === 'ArrowRight' ? 1 : n - 1)) % n];
+    return;
+  }
   if (e.ctrlKey || e.metaKey || e.altKey || sheet.open || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return;
   const i = '12345'.indexOf(e.key);
   if (i >= 0) location.hash = TABS[i];
@@ -1215,7 +1447,7 @@ save(state);
   const lv = levelInfo(state.stats.xp), d = tday();
   const due = state.items.filter(i => i.type === 'main' && !i.done && i.date && i.date <= d).length;
   boot([
-    'OUTPOST OS v0.12  ·  PERSONAL TERMINAL',
+    'OUTPOST OS v0.14  ·  PERSONAL TERMINAL',
     '(C) 2026 OUTPOST COUNCIL. NO WARRANTY. MAYBE SOME.',
     '',
     `> MEMORY CHECK ............ OK`,

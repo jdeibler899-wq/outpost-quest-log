@@ -210,7 +210,6 @@ function renderStat() {
   inbox.refresh();
   const day = tday(), s = state.stats, set = state.settings;
   $('stat-date').textContent = `${fmtDay(day)} · day ends ${fmtHour(set.dayEnd)}`;
-  renderHud(day);
 
   const bonusId = state.bonus?.day === day ? state.bonus.itemId : null;
   const todays = itemsOn(state, day);
@@ -243,7 +242,6 @@ function renderStat() {
   $('soon-count').textContent = soon.length ? `${soon.length} item${soon.length === 1 ? '' : 's'}` : '';
   $('soon-list').innerHTML = soon.length ? html + (soon.length > SOON_MAX ? `<a class="meta" href="#cal">+${soon.length - SOON_MAX} more on the calendar</a>` : '')
     : empty('Nothing scheduled in the next 7 days.');
-  renderWeekStrip(day);
 
   // side quests with no day (today's dated ones are already in the timeline)
   const sides = state.items.filter(i => i.type === 'side' && !i.repeat && !i.done && (!i.date || i.date > day) && i.id !== (state.bonus?.accepted ? bonusId : null));
@@ -280,7 +278,6 @@ function renderGlance({ day, todays, mains, done, soon, openSides }) {
   const overdue = state.items.filter(i => isOverdue(i, day)).length;
   const left = mains.length - done;
   const doneToday = doneOn(day).length;
-  const xpToday = doneOn(day).reduce((n, d) => n + (d.it.reward?.xp || 0), 0) + state.habits.filter(h => h.days.includes(day)).length * RULES.reward.habit.xp;
   const wkMain = soon.filter(i => i.type === 'main').length;
   const tile = (go, key, num, label, sub = '', cls = '') => `<button type="button" class="gt ${cls}" data-act="glance" data-go="${go}"><span class="gt-k">${esc(key)}</span><b>${num}</b><span class="gt-s">${esc(label)}</span>${sub ? `<span class="gt-x">${esc(sub)}</span>` : ''}</button>`;
   const pct = mains.length ? Math.round(100 * done / mains.length) : 0;
@@ -290,19 +287,9 @@ function renderGlance({ day, todays, mains, done, soon, openSides }) {
     tile('main-wrap', 'Overdue', overdue, overdue ? 'Needs a new date' : 'All caught up', '', overdue ? 'warn' : '') +
     tile('soon-wrap', 'Next 7 days', soon.length, `${wkMain} main quest${wkMain === 1 ? '' : 's'}`) +
     tile('side-wrap', 'Side quests', openSides, 'Open, no deadline') +
-    tile('done-wrap', 'Done today', doneToday, doneToday ? `+${xpToday} XP earned` : 'Nothing yet', '', 'd-tile');
+    tile('done-wrap', 'Done today', doneToday, doneToday ? 'Nice work' : 'Nothing yet', '', 'd-tile');
 }
 
-// Seven days from today, with a dot per item in its region color. Tap a day to open it on the calendar.
-function renderWeekStrip(day) {
-  $('wk-strip').innerHTML = Array.from({ length: 7 }, (_, k) => {
-    const d = addDays(day, k), its = itemsOn(state, d).sort(byTime);
-    const open = its.filter(i => !i.done).length;
-    const dots = its.slice(0, 6).map(i => `<i class="${i.done ? 'x' : ''} ${i.type === 'main' ? 'm' : ''}" style="--rc:${esc(regionColor(i.region))}"></i>`).join('');
-    return `<button type="button" class="wd ${k === 0 ? 'now' : ''}" data-act="wk-day" data-day="${d}" aria-label="${esc(fmtDay(d))}, ${its.length} items">
-      <small>${k === 0 ? 'Today' : dowName(d)}</small><b>${fromKey(d).getDate()}</b><span class="wd-dots">${dots}</span><em>${its.length ? `${open || '✓'}` : '·'}</em></button>`;
-  }).join('');
-}
 
 // ---------- HUD: the game layer, all in the header ----------
 const HUD_ICO = {
@@ -694,6 +681,7 @@ function renderCal() {
 
 // ---------- DATA ----------
 function renderData() {
+  renderHud(tday());
   const r = weekReport(state, now());
   $('rep-sub').textContent = `Week of ${fmtDay(r.start)} · ${r.day === r.days[6] ? 'filed today' : 'in progress'}`;
   const known = r.happy.filter(v => v != null);
@@ -1163,9 +1151,6 @@ document.addEventListener('click', e => {
     case 'pick':
       ui.calSel = btn.dataset.day; renderCal();
       break;
-    case 'wk-day':
-      ui.calSel = btn.dataset.day; ui.calView = 'week'; location.hash = '#cal';
-      break;
     case 'glance': {
       const go = btn.dataset.go;
       if (go === 'cal') { location.hash = '#cal'; break; }
@@ -1447,7 +1432,7 @@ save(state);
   const lv = levelInfo(state.stats.xp), d = tday();
   const due = state.items.filter(i => i.type === 'main' && !i.done && i.date && i.date <= d).length;
   boot([
-    'OUTPOST OS v0.14  ·  PERSONAL TERMINAL',
+    'OUTPOST OS v0.15  ·  PERSONAL TERMINAL',
     '(C) 2026 OUTPOST COUNCIL. NO WARRANTY. MAYBE SOME.',
     '',
     `> MEMORY CHECK ............ OK`,

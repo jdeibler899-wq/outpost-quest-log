@@ -7,10 +7,16 @@
 // - Edits and deletes travel both ways. If both sides changed the same
 //   record since the last sync, this app wins.
 //
-// The link between records lives in state.gcal.map {itemId: {g, upd, h}}:
+// - Edits send only the fields that changed, so guests, video links and
+//   anything else Google keeps on the event stay as they are.
+// - Checking off an event stays in this app; quests get a check mark in Google.
+//
+// The link between records lives in state.gcal.map {itemId: {g, upd, h, d}}:
 //   g   Google event id
 //   upd Google's `updated` stamp the last time we saw the event
 //   h   hash of the item fields we last agreed on
+//   d   last day of the item, so tidying away old items here never deletes
+//       their events in Google
 // so "who changed it" is decided by comparing stamps and hashes, not clocks,
 // and the map syncs to other devices with the rest of the state.
 //
@@ -45,7 +51,7 @@ function addMinutes(date, time, mins) {
 export function toEvent(it, regions, tz) {
   const reg = regions.find(r => r.id === it.region);
   const body = {
-    summary: (LABEL[it.type] || '') + it.title + (it.done && !it.repeat ? ' ✓' : ''),
+    summary: (LABEL[it.type] || '') + it.title + (it.done && !it.repeat && isQuest(it) ? ' ✓' : ''),
     description: [reg ? reg.name : '', it.notes || ''].filter(Boolean).join('\n'),
     location: it.place || '',
     extendedProperties: { private: { outpostId: it.id } },
@@ -57,7 +63,7 @@ export function toEvent(it, regions, tz) {
     body.end = { dateTime: `${end.date}T${end.time}:00`, timeZone: tz };
   } else {
     body.start = { date: it.date };
-    body.end = { date: addDays(it.date, 1) };
+    body.end = { date: addDays(it.date, it.days || 1) };
   }
   if (it.repeat) {
     const rule = toRRule({ ...it.repeat, end: null });
@@ -67,28 +73,60 @@ export function toEvent(it, regions, tz) {
   return body;
 }
 
+// Only what changed since we last agreed (`h`), as a patch for an existing event.
+// `ev` is Google's copy when we have it: it knows how long the event is.
+export function toPatch(it, h, regions, tz, ev = null) {
+  let was = null;
+  try { was = JSON.parse(h); } catch {}
+  const f = ev && fromEvent(ev);
+  const span = f ? { dur: it.dur || (it.time && f.time ? f.dur : undefined), days: it.days || f.days } : {};
+  const all = toEvent({ ...it, ...span }, regions, tz);
+  // start/end keep either a day or a clock time; the unused one has to be cleared
+  const whole = p => ({ date: null, dateTime: null, timeZone: null, ...p });
+  const [title, type, date, time, notes, place, , repeat] = was || [];
+  const body = {};
+  if (!was || title !== it.title || type !== it.type || (isQuest(it) && was[6] !== (it.repeat ? '' : !!it.done))) body.summary = all.summary;
+  if (!was || notes !== (it.notes || '')) body.description = all.description;
+  if (!was || place !== (it.place || '')) body.location = all.location;
+  if (!was || date !== it.date || time !== (it.time || '')) { body.start = whole(all.start); body.end = whole(all.end); }
+  if (was ? JSON.stringify(repeat) !== JSON.stringify(it.repeat || null) : it.repeat) body.recurrence = all.recurrence || [];
+  // a repeating event needs its time zone sent along with the rule
+  if (body.recurrence?.length && !body.start) { body.start = whole(all.start); body.end = whole(all.end); }
+  if (!was) body.extendedProperties = all.extendedProperties;
+  return body;
+}
+
 // Google event -> plain fields for an item (or null if it can't be placed on a day).
 export function fromEvent(ev) {
   if (!ev.start) return null;
-  const f = { g: ev.id, title: stripTitle(ev.summary) || '(no title)', notes: (ev.description || '').slice(0, 500), place: ev.location || '' };
+  const f = { g: ev.id, title: stripTitle(ev.summary) || '(no title)', notes: (ev.description || '').slice(0, 8000), place: ev.location || '' };
   if (ev.start.dateTime) {
     const s = new Date(ev.start.dateTime), e = new Date(ev.end?.dateTime || ev.start.dateTime);
     f.date = dayKey(s); f.time = `${pad(s.getHours())}:${pad(s.getMinutes())}`;
     f.dur = Math.max(5, Math.round((e - s) / 60000)) || 60;
-  } else if (ev.start.date) { f.date = ev.start.date; f.time = null; }
+  } else if (ev.start.date) {
+    f.date = ev.start.date; f.time = null;
+    const days = ev.end?.date ? Math.round((fromKey(ev.end.date) - fromKey(ev.start.date)) / 864e5) : 1;
+    if (days > 1) f.days = days;
+  }
   else return null;
   return f;
 }
+
+// Items made from a Google event get an id built from the event's, so two
+// devices that fetch it at the same time end up with one item, not two.
+export const newId = g => 'g-' + g;
 
 // Work out what to do. Pure: no network, nothing changed.
 // events: Google events listed for [from, to]. Returns lists of operations.
 export function plan({ items, map, events, from, to, pushQuests = true }) {
   const byG = new Map(events.map(e => [e.id, e]));
   const own = new Map();            // item id -> event, for relinking after a lost map
-  for (const e of events) { const id = e.extendedProperties?.private?.outpostId; if (id && e.status !== 'cancelled') own.set(id, e); }
+  for (const e of events) { const id = e.extendedProperties?.private?.outpostId; if (id && e.status !== 'cancelled') own.set(id, e); else if (e.status !== 'cancelled') own.set(newId(e.id), e); }
   const mappedG = new Set(Object.values(map).map(m => m.g));
-  const ops = { create: [], update: [], remove: [], pull: [], pullNew: [], dropLocal: [], relink: [], verify: [] };
+  const ops = { create: [], update: [], remove: [], pull: [], pullNew: [], dropLocal: [], relink: [], verify: [], forget: [] };
   const live = new Set();
+  const seen = new Set(events.flatMap(e => [e.id, e.recurringEventId]));
   for (const it of items) {
     if (!it.date || it.type === 'review') continue;
     live.add(it.id);
@@ -106,7 +144,9 @@ export function plan({ items, map, events, from, to, pushQuests = true }) {
     const lChanged = hashItem(it) !== m.h;
     if (!ev) {
       // Not in the list: could be deleted, or just not listed yet. Ask Google directly before acting.
-      if (inWin && !it.repeat) ops.verify.push({ item: it, g: m.g, lChanged });
+      // A repeating event is only ever listed as its single days, so it always lands here.
+      if (it.repeat) { if (lChanged) ops.update.push({ item: it, g: m.g, h: m.h }); }
+      else if (inWin || lChanged) ops.verify.push({ item: it, g: m.g, h: m.h, upd: m.upd, lChanged });
       continue;
     }
     if (ev.status === 'cancelled') {
@@ -115,16 +155,21 @@ export function plan({ items, map, events, from, to, pushQuests = true }) {
       continue;
     }
     const gChanged = ev.updated !== m.upd;
-    if (it.repeat) { if (lChanged) ops.update.push({ item: it, g: m.g }); continue; }
-    if (lChanged) ops.update.push({ item: it, g: m.g });
-    else if (gChanged) ops.pull.push({ item: it, ev });
+    if (lChanged) ops.update.push({ item: it, g: m.g, h: m.h, ev });
+    else if (gChanged && !it.repeat) ops.pull.push({ item: it, ev });
   }
   // map entries whose item is gone: delete in Google
-  for (const [id, m] of Object.entries(map)) if (!live.has(id)) ops.remove.push({ id, g: m.g });
+  // (unless it is an old one that was only tidied away here: then just forget the link)
+  for (const [id, m] of Object.entries(map)) {
+    if (live.has(id)) continue;
+    if (m.d ? m.d >= from : seen.has(m.g)) ops.remove.push({ id, g: m.g });
+    else ops.forget.push(id);
+  }
   // Google events we have never seen
   const removedG = new Set(ops.remove.map(r => r.g));
+  const relinked = new Set(ops.relink.map(r => r.ev.id));
   for (const e of events) {
-    if (e.status === 'cancelled' || mappedG.has(e.id) || removedG.has(e.id)) continue;
+    if (e.status === 'cancelled' || mappedG.has(e.id) || removedG.has(e.id) || relinked.has(e.id)) continue;
     if (e.extendedProperties?.private?.outpostId) continue;       // ours, handled above
     if (e.recurringEventId && mappedG.has(e.recurringEventId)) continue;
     const f = fromEvent(e);
@@ -160,57 +205,85 @@ async function listEvents(token, from, to) {
   return out;
 }
 
-// Run one sync. `state` is changed in place; `mkItem(fields)` builds a new item
-// from a Google event (the app fills in id, region and the rest).
+// Run one sync. `getState()` gives the current state, which is changed in place.
+// It is asked again after every network call, because a sync from another device
+// may replace the state while this one waits. `mkItem(fields)` builds a new item
+// from a Google event (the app fills in region and the rest).
 // Returns counts for a toast, or throws AuthError.
-export async function sync(token, state, { mkItem, today, tz = Intl.DateTimeFormat().resolvedOptions().timeZone }) {
-  state.gcal ||= { map: {} };
-  const g = state.gcal; g.map ||= {};
+export async function sync(token, getState, { mkItem, today, tz = Intl.DateTimeFormat().resolvedOptions().timeZone }) {
+  const gcal = () => { const s = getState(); s.gcal ||= {}; s.gcal.map ||= {}; return s.gcal; };
+  const cur = id => getState().items.find(i => i.id === id);
   const from = addDays(today, -PAST_DAYS), to = addDays(today, FUTURE_DAYS);
   const events = await listEvents(token, from, to);
-  const ops = plan({ items: state.items, map: g.map, events, from, to, pushQuests: g.quests !== false });
-  const regions = state.settings.regions;
-  const n = { sent: 0, got: 0, removed: 0 };
-  const link = (it, ev) => { g.map[it.id] = { g: ev.id, upd: ev.updated, h: hashItem(it) }; };
+  const ops = plan({ items: getState().items, map: gcal().map, events, from, to, pushQuests: gcal().quests !== false });
+  const regions = getState().settings.regions;
+  const n = { sent: 0, got: 0, removed: 0, refused: 0 };
+  const lastDay = it => it.repeat ? it.repeat.end || '9999-12-31' : it.date;
+  // `sent` is the item as it was sent, so an edit made meanwhile still counts as new.
+  const link = (sent, ev) => { gcal().map[sent.id] = { g: ev.id, upd: ev.updated, h: hashItem(sent), d: lastDay(sent) }; };
+  const url = id => `${API}/${encodeURIComponent(id)}`;
 
-  for (const { item, ev } of ops.relink) g.map[item.id] = { g: ev.id, upd: ev.updated, h: '' };
-  const relinked = ops.relink.map(r => ({ item: r.item, g: r.ev.id }));
-  for (const { item, g: gid, lChanged } of ops.verify) {
-    const r = await call(token, 'GET', `${API}/${encodeURIComponent(gid)}`);
-    if (r.gone || r.status === 'cancelled') (lChanged ? ops.create : ops.dropLocal).push(item);
+  // Older links have no last day yet.
+  for (const it of getState().items) { const m = gcal().map[it.id]; if (m && it.date) m.d = lastDay(it); }
+  for (const id of ops.forget) delete gcal().map[id];
+  for (const { item, ev } of ops.relink) {
+    if (item.id === newId(ev.id)) link(item, ev);
+    else ops.update.push({ item, g: (item.repeat && ev.recurringEventId) || ev.id, h: '', ev });
   }
-  for (const it of ops.create) {
-    const ev = await call(token, 'POST', API, toEvent(it, regions, tz));
-    link(it, ev); n.sent++;
+  for (const v of ops.verify) {
+    const r = await call(token, 'GET', url(v.g));
+    if (r.gone || r.status === 'cancelled') (v.lChanged ? ops.create : ops.dropLocal).push(v.item);
+    else if (v.lChanged) ops.update.push({ ...v, ev: r });
+    else if (r.updated !== v.upd) ops.pull.push({ item: v.item, ev: r });
   }
-  for (const { item, g: id } of [...ops.update, ...relinked]) {
-    const ev = await call(token, 'PUT', `${API}/${encodeURIComponent(id)}`, toEvent(item, regions, tz));
-    if (ev.gone) { const c = await call(token, 'POST', API, toEvent(item, regions, tz)); link(item, c); }
-    else link(item, ev);
-    n.sent++;
+  const create = async it => {
+    const sent = structuredClone(it);
+    link(sent, await call(token, 'POST', API, toEvent(sent, regions, tz))); n.sent++;
+  };
+  for (const { id } of ops.create) { const it = cur(id); if (it?.date) await create(it); }
+  for (const { item, g, h, ev: known } of ops.update) {
+    const it = cur(item.id);
+    if (!it?.date) continue;
+    const sent = structuredClone(it), body = toPatch(sent, h, regions, tz, known);
+    if (!Object.keys(body).length) { link(sent, { id: g, updated: gcal().map[it.id]?.upd ?? known?.updated }); continue; }
+    try {
+      const ev = await call(token, 'PATCH', url(g), body);
+      if (ev.gone) await create(sent); else { link(sent, ev); n.sent++; }
+    } catch (e) {
+      // Someone else's event we may not change: keep the edit here and move on.
+      if (e.code !== 'gcal/forbidden' || !known) throw e;
+      link(sent, known); n.refused++;
+    }
   }
-  for (const { id, g: gid } of ops.remove) {
-    await call(token, 'DELETE', `${API}/${encodeURIComponent(gid)}`);
-    delete g.map[id]; n.removed++;
+  for (const { id, g } of ops.remove) {
+    await call(token, 'DELETE', url(g));
+    delete gcal().map[id]; n.removed++;
   }
+  // From here on nothing waits for the network.
   for (const { item, ev } of ops.pull) {
-    const f = fromEvent(ev);
-    if (!f) continue;
-    for (const k of ['title', 'date', 'time', 'notes', 'place']) item[k] = f[k] ?? (k === 'time' ? null : '');
-    if (f.dur) item.dur = f.dur; else delete item.dur;
+    const f = fromEvent(ev), it = cur(item.id);
+    if (!f || !it || hashItem(it) !== hashItem(item)) continue;
+    if (ev.extendedProperties?.private?.outpostId) {
+      // we put the region's name on the first line when we sent it
+      const [first, ...rest] = f.notes.split('\n');
+      if (regions.some(r => r.name === first)) f.notes = rest.join('\n');
+    }
+    for (const k of ['title', 'date', 'time', 'notes', 'place']) it[k] = f[k] ?? (k === 'time' ? null : '');
+    for (const k of ['dur', 'days']) if (f[k]) it[k] = f[k]; else delete it[k];
     // a quest keeps its done mark if Google's title still carries the check
-    if (!item.repeat && item.type !== 'event') item.done = /✓\s*$/.test(ev.summary || '') ? true : item.done;
-    link(item, ev); n.got++;
-  }
-  for (const it of ops.dropLocal) {
-    state.items.splice(state.items.indexOf(it), 1);
-    delete g.map[it.id]; n.removed++;
-  }
-  for (const { ev, f } of ops.pullNew) {
-    const it = mkItem(f);
-    state.items.push(it);
+    if (isQuest(it)) it.done = /✓\s*$/.test(ev.summary || '') ? true : it.done;
     link(it, ev); n.got++;
   }
-  g.last = Date.now();
+  for (const { id } of ops.dropLocal) {
+    const s = getState();
+    s.items = s.items.filter(i => i.id !== id);
+    delete gcal().map[id]; n.removed++;
+  }
+  for (const { ev, f } of ops.pullNew) {
+    const it = { ...mkItem(f), id: newId(ev.id) };
+    if (!cur(it.id)) getState().items.push(it);
+    link(it, ev); n.got++;
+  }
+  gcal().last = Date.now();
   return n;
 }

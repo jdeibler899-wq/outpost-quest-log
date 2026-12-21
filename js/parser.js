@@ -54,8 +54,10 @@ function to24(h, m, ap) {
   return `${pad(h)}:${pad(m)}`;
 }
 
-// Guess am/pm for a bare hour: 1–7 is afternoon/evening, 8–11 morning.
-function guessHour(h, m) {
+// Guess am/pm for an hour without one: 1–7 is afternoon/evening, 8–11 morning.
+// "morning" in the text, or a leading zero ("06:30"), means it is morning.
+function guessHour(h, m, morning = false) {
+  if (/^0\d/.test(h) || (morning && Number(h) < 12)) return to24(h, m);
   h = Number(h);
   if (h >= 1 && h <= 7) return to24(h, m, 'pm');
   return to24(h, m, h === 12 ? 'pm' : null);
@@ -63,8 +65,11 @@ function guessHour(h, m) {
 
 export function splitInput(text) {
   return text
+    // "Dr. Smith" and "Jan 5, 2028" aren't places to split
+    .replace(/\b(dr|mr|mrs|ms|prof|st|jr|sr|vs|appt|apt|ave|mt)\.(?=\s)/gi, '$1\u0001')
+    .replace(new RegExp(`\\b(${MONTH_RE}\\.? \\d{1,2}(?:st|nd|rd|th)?),\\s*(?=20\\d\\d\\b)`, 'gi'), '$1 ')
     .split(/\n|;|,(?!\d)|\.\s+(?=[A-Za-z])|\s+(?:and then|then|also)\s+/i)
-    .map(s => s.trim().replace(/^[-*•\d.)\s]+(?=\D)/, '').trim())
+    .map(s => s.replace(/\u0001/g, '.').trim().replace(/^(?:[-*•]+\s*|\d{1,2}[.)]\s+)+/, '').trim())   // drop bullets and "1." but keep "3 loads", "12/24", "7:30"
     .filter(s => s.length > 1);
 }
 
@@ -106,6 +111,7 @@ export function parseChunk(raw, now = new Date()) {
   const cut = []; // regexes whose matches are removed from the title
   let flags = [];
   let date = null, time = null, guessedTime = false;
+  const hour = (h, m) => guessHour(h, m, /\bmorning\b/i.test(raw));
 
   // ---- repeats ("every other week", "weekdays", "daily") ----
   let repeat = null;
@@ -114,7 +120,7 @@ export function parseChunk(raw, now = new Date()) {
     repeat = rp.rule;
     const at = low.indexOf(rp.match);
     const after = low.slice(at + rp.match.length).match(/^\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?(?![:\d]|\s*(?:st|nd|rd|th|\/|am|pm|a\.?m|p\.?m|a\b|p\b|days?|weeks?|min|hours?))\b/);
-    if (after) time = Number(after[1]) > 12 ? to24(after[1], after[2]) : guessHour(after[1], after[2]);
+    if (after) time = Number(after[1]) > 12 ? to24(after[1], after[2]) : hour(after[1], after[2]);
     if (/morning/.test(rp.match) && !after) { time = '08:00'; guessedTime = true; }
     if (/night/.test(rp.match) && !after) { time = '21:00'; guessedTime = true; }
     const gone = rp.match + (after ? after[0] : '');
@@ -130,7 +136,7 @@ export function parseChunk(raw, now = new Date()) {
       place = pm[1].replace(/\s+(?:of|and|&|on)$/i, '').trim();
       let end = pm.index + pm[0].length;
       const hr = text.slice(end).match(/^\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?(?![:\d]|\s*(?:st|nd|rd|th|\/|am|pm|a\.?m|p\.?m|days?|weeks?|min|hours?))\b/i);
-      if (hr && Number(hr[1]) <= 23) { time = Number(hr[1]) > 12 ? to24(hr[1], hr[2]) : guessHour(hr[1], hr[2]); end += hr[0].length; }
+      if (hr && Number(hr[1]) <= 23) { time = Number(hr[1]) > 12 ? to24(hr[1], hr[2]) : hour(hr[1], hr[2]); end += hr[0].length; }
       text = (text.slice(0, pm.index) + ' ' + text.slice(end)).replace(/\s{2,}/g, ' ').trim();
       low = text.toLowerCase();
     }
@@ -143,29 +149,37 @@ export function parseChunk(raw, now = new Date()) {
     if (m[1] !== 'today') { time = '20:00'; guessedTime = true; }
   } else if ((m = low.match(/\b(tomorrow|tmrw|tmr|tmw)\b/))) {
     date = addDays(today, 1); cut.push(m[0]);
+  } else if ((m = low.match(new RegExp(`\\b(?:on )?${WD_RE} (?:of )?next week\\b`)) || low.match(new RegExp(`\\bnext week (?:on )?${WD_RE}\\b`)))) {
+    const monday = addDays(today, 7 - (now.getDay() + 6) % 7);
+    date = addDays(monday, (weekdayIndex(m[1]) + 6) % 7); cut.push(m[0]);
   } else if ((m = low.match(/\bnext week\b/))) {
     const dow = (now.getDay() + 6) % 7;
     date = addDays(today, 7 - dow); cut.push(m[0]);
-  } else if ((m = low.match(/\bin (\d{1,2}) days?\b/))) {
-    date = addDays(today, Number(m[1])); cut.push(m[0]);
+  } else if ((m = low.match(new RegExp(`\\bin (\\d{1,2}|an?|${Object.keys(NUMS).join('|')}) (day|week|month)s?\\b`)))) {
+    const n = /^an?$/.test(m[1]) ? 1 : NUMS[m[1]] || Number(m[1]);
+    if (m[2] === 'month') {
+      const last = new Date(now.getFullYear(), now.getMonth() + n + 1, 0).getDate();
+      date = dayKey(new Date(now.getFullYear(), now.getMonth() + n, Math.min(now.getDate(), last)));
+    } else date = addDays(today, n * (m[2] === 'week' ? 7 : 1));
+    cut.push(m[0]);
   } else if ((m = low.match(new RegExp(`\\b(next |this |on )?${WD_RE}\\b`)))) {
     const target = weekdayIndex(m[2]);
     let diff = (target - now.getDay() + 7) % 7;
     if (m[1] && m[1].trim() === 'next' && diff === 0) diff = 7;
     date = addDays(today, diff);
     cut.push(m[0]);
-  } else if ((m = low.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/))) {
+  } else if ((m = low.match(/\b(0?[1-9]|1[0-2])\/(0?[1-9]|[12]\d|3[01])(?:\/(20\d\d|\d\d))?\b/))) {
     const y = m[3] ? (m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3])) : now.getFullYear();
     let d = new Date(y, Number(m[1]) - 1, Number(m[2]));
     if (!m[3] && dayKey(d) < today) d = new Date(y + 1, Number(m[1]) - 1, Number(m[2]));
     date = dayKey(d); cut.push(m[0]);
-  } else if ((m = low.match(new RegExp(`\\b${MONTH_RE}\\.? (\\d{1,2})(?:st|nd|rd|th)?\\b`)) ||
-              low.match(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)? (?:of )?${MONTH_RE}\\b`)))) {
+  } else if ((m = low.match(new RegExp(`\\b${MONTH_RE}\\.? (\\d{1,2})(?:st|nd|rd|th)?(?: (20\\d\\d))?\\b`)) ||
+              low.match(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)? (?:of )?${MONTH_RE}(?: (20\\d\\d))?\\b`)))) {
     const monWord = isNaN(m[1]) ? m[1] : m[2];
     const dayNum = isNaN(m[1]) ? m[2] : m[1];
     const mi = MONTHS.indexOf(monWord.slice(0, 3));
-    let d = new Date(now.getFullYear(), mi, Number(dayNum));
-    if (dayKey(d) < today) d = new Date(now.getFullYear() + 1, mi, Number(dayNum));
+    let d = new Date(Number(m[3]) || now.getFullYear(), mi, Number(dayNum));
+    if (!m[3] && dayKey(d) < today) d = new Date(now.getFullYear() + 1, mi, Number(dayNum));
     date = dayKey(d); cut.push(m[0]);
   }
 
@@ -177,7 +191,7 @@ export function parseChunk(raw, now = new Date()) {
     const before = low.slice(0, at).match(/(?:\bat\s+)?\b(\d{1,2})(?::(\d{2}))?\s+$/);
     const hit = after || before;
     if (hit && Number(hit[1]) <= 23) {
-      time = Number(hit[1]) > 12 ? to24(hit[1], hit[2]) : guessHour(hit[1], hit[2]);
+      time = Number(hit[1]) > 12 ? to24(hit[1], hit[2]) : hour(hit[1], hit[2]);
       if (guessedTime) { guessedTime = false; }
       if (/tonight|evening/.test(dw) && Number(hit[1]) < 12) time = to24(hit[1], hit[2], 'pm');
       const i = cut.indexOf(dw);
@@ -191,11 +205,11 @@ export function parseChunk(raw, now = new Date()) {
     if ((m = low.match(/\b(?:at |@ ?)?(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.|a|p)\b/))) {
       time = to24(m[1], m[2], m[3]); cut.push(m[0]);
     } else if ((m = low.match(/\b(?:at |@ ?)?([01]?\d|2[0-3]):([0-5]\d)\b/))) {
-      time = Number(m[1]) <= 7 && !/^at|@/.test(m[0]) ? guessHour(m[1], m[2]) : to24(m[1], m[2]);
-      if (Number(m[1]) >= 13) time = to24(m[1], m[2]);
+      time = Number(m[1]) >= 13 || m[1] === '0' ? to24(m[1], m[2]) : hour(m[1], m[2]);
       cut.push(m[0]);
+      if (/^[1-7]$/.test(m[1])) flags.push(`Read ${m[1]}:${m[2]} as ${fmt12(time)}. Change it?`);
     } else if ((m = low.match(/\b(?:at|@)\s*(\d{1,2})\b/))) {
-      time = guessHour(m[1]); cut.push(m[0]);
+      time = hour(m[1]); cut.push(m[0]);
       flags.push(`Read "${m[0].trim()}" as ${fmt12(time)}. Change it?`);
     } else if ((m = low.match(/\b(noon|midday)\b/))) {
       time = '12:00'; cut.push(m[0]);
@@ -203,7 +217,8 @@ export function parseChunk(raw, now = new Date()) {
       time = { morning: '09:00', afternoon: '14:00', evening: '18:00' }[m[1]];
       guessedTime = true; cut.push(m[0]);
     }
-  } else if (!guessedTime) {
+  }
+  if (time && !guessedTime) {
     // drop any leftover period word ("tonight" handled above)
     const p = low.match(/\b(?:in the |this )?(morning|afternoon|evening)\b/);
     if (p) cut.push(p[0]);

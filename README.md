@@ -1,4 +1,4 @@
-# Outpost quest log: web app v0.8
+# Outpost quest log: web app v0.16
 
 A retro terminal life organizer that runs your to-dos, reminders and calendar
 as a game. This is build step 1 of 3: web app now, then a native iPhone app
@@ -99,7 +99,7 @@ Claude's side: `tools/outpost.mjs read | add | update | done | status`
 ## Run it
 
 ```
-npm test          # 9 tests of the sorter, game rules, calendar file and sync merge
+npm test          # tests of the sorter, game rules, calendars, sync, undo and Claude access
 npm start         # serves the app at http://localhost:8080
 ```
 
@@ -139,6 +139,15 @@ tests/rules.test.js    tests
 2. Optional "sort with Claude" button using your own API key, only when you press it.
 3. Native iPhone app with Apple Calendar and Reminders sync.
 4. Apple Watch: today's main quests, voice capture, happiness number.
+
+## v0.16: fixes from the December 2026 review
+- **Sync.** Points follow the log, so opening an old copy on another device can't roll them back or un-finish a quest. A new device takes your synced settings. Sync retries by itself after opening offline.
+- **Undo** (`js/undo.js`) takes back only its own step and leaves tasks from other devices alone. **Restore** and **Reset** apply on every synced device.
+- **Google Calendar.** Edits send only the changed fields, so guests and video links stay. Tidying old items never deletes their events. Edits to repeating quests reach Google.
+- **Today.** Anything with no date shows under "Side quests and no date", with a button for the full list. The Now line and countdown keep moving.
+- **Capture and alerts.** Text typed after editing a sorted item is kept. Moving a task gives it a new alert.
+- **Quick add** reads "12/24 party", "at 6:30" (PM unless it says morning), "Dr. Smith", "in 2 weeks", "friday next week" and "Jan 5, 2028".
+- Each fixed mistake has a test in `tests/review.test.js`.
 
 ## v0.10: roomier, smooth typing, color schemes
 

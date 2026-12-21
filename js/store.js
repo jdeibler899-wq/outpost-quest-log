@@ -30,6 +30,7 @@ function saveLocal(state) {
 let remote = null;       // {name, pull(), push(state), subscribe(cb)}
 let timer = null;
 let onRemote = null;
+let unsubscribe = null;  // stops listening for other devices' changes
 let lastError = null;
 export const syncError = () => lastError;
 
@@ -47,12 +48,24 @@ export function adopt(state) {
   saveLocal(state);
 }
 
+// Same content, whatever order the fields are in.
+const canon = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x);
+const same = (a, b) => canon(a) === canon(b);
+
 async function flush() {
   if (!remote) return;
+  const sent = clone(snapshot);
   try {
-    const merged = await remote.push(clone(snapshot));
-    if (merged && merged.savedAt !== snapshot.savedAt) onRemote?.(merged);
-  } catch (e) { console.warn('sync push failed', e); }
+    const merged = await remote.push(sent);
+    // The cloud copy had something this device didn't: take it in.
+    if (merged && !same(merged, sent)) onRemote?.(merged);
+  } catch (e) { console.warn('sync push failed', e); clearTimeout(timer); timer = setTimeout(flush, 20000); }
+}
+
+// Fetch the cloud copy now (after the app was asleep, for example).
+export async function refreshRemote() {
+  if (!remote) return;
+  try { const theirs = await remote.pull(); if (theirs) onRemote(theirs); } catch (e) { console.warn('sync pull failed', e); }
 }
 
 // Connect a backend, pull its copy and merge it in. onMerged(state) receives
@@ -65,11 +78,12 @@ export async function connectRemote(getState, onMerged) {
   };
   try {
     lastError = null;
+    unsubscribe?.(); unsubscribe = null;
     remote = (await firebaseBackend()) || (await artifactBackend());
     if (!remote) return false;
     const theirs = await remote.pull();
     if (theirs) onRemote(theirs);
-    remote.subscribe?.(theirs => { if (theirs.savedAt !== snapshot?.savedAt) onRemote(theirs); });
+    unsubscribe = remote.subscribe?.(theirs => { if (!same(theirs, snapshot)) onRemote(theirs); }) || null;
     clearTimeout(timer); timer = setTimeout(flush, 200);
     return true;
   } catch (e) { console.warn('sync unavailable', e); lastError = e; remote = null; return false; }
@@ -192,6 +206,7 @@ export async function signIn(kind = 'google') {
 export async function signOutSync() {
   const f = await firebase();
   if (f) await f.sdk.signOut(f.auth);
+  unsubscribe?.(); unsubscribe = null;
   remote = null;
 }
 
@@ -215,12 +230,13 @@ async function firebaseBackend() {
       return sdk.runTransaction(db, async tx => {
         const theirs = parse(await tx.get(ref));
         const merged = theirs ? merge(state, theirs) : state;
-        tx.set(ref, { json: JSON.stringify(merged), savedAt: merged.savedAt, updatedAt: sdk.serverTimestamp(), schema: 1 });
+        if (theirs && same(merged, theirs)) return merged;
+        tx.set(ref, { json: JSON.stringify(merged), savedAt: merged.savedAt || 0, updatedAt: sdk.serverTimestamp(), schema: 1 });
         return merged;
       });
     },
     subscribe(cb) {
-      sdk.onSnapshot(ref, snap => { if (!snap.metadata.hasPendingWrites) { const t = parse(snap); if (t) cb(t); } });
+      return sdk.onSnapshot(ref, snap => { if (!snap.metadata.hasPendingWrites) { const t = parse(snap); if (t) cb(t); } });
     },
   };
 }
@@ -242,6 +258,6 @@ async function artifactBackend() {
       const d = snap.data();
       return d?.json ? JSON.parse(d.json) : null;
     },
-    async push(s) { await ref.set({ json: JSON.stringify(s), savedAt: s.savedAt }); return s; },
+    async push(s) { await ref.set({ json: JSON.stringify(s), savedAt: s.savedAt || 0 }); return s; },
   };
 }

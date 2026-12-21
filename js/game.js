@@ -72,24 +72,30 @@ export function levelInfo(xp) {
   return { level: lvl, into: rest, need, pct: Math.round((rest / need) * 100) };
 }
 
-function apply(state, day, kind, delta, text) {
-  const s = state.stats;
+// Change the stats and log it. The log holds what really changed (after the
+// 0-100 limits), because syncing and undo rebuild the numbers from it. Returns
+// that change. An entry with a fixed `id` is only ever applied once.
+function apply(state, day, kind, delta, text, { id, item } = {}) {
+  const s = state.stats, was = { ...s };
+  if (id && (state.deleted?.[id] || state.log.some(l => l.id === id))) return null;
   s.xp = Math.max(0, s.xp + (delta.xp || 0));
   s.scrip = Math.max(0, s.scrip + (delta.scrip || 0));
   s.happiness = clamp(s.happiness + (delta.happy || 0), 0, 100);
   s.threat = clamp(s.threat + (delta.threat || 0), 0, 999);
-  state.log.push({ day, kind, xp: delta.xp || 0, scrip: delta.scrip || 0, happy: delta.happy || 0, threat: delta.threat || 0, text });
+  const real = { xp: s.xp - was.xp, scrip: s.scrip - was.scrip, happy: s.happiness - was.happiness, threat: s.threat - was.threat };
+  state.log.push({ ...(id ? { id } : {}), day, kind, ...real, text, ...(item ? { item } : {}) });
   checkRaid(state, day);
+  return real;
 }
 
 function checkRaid(state, day) {
   const s = state.stats;
   if (s.threat >= RULES.raidAt) {
-    const lost = Math.floor(s.scrip * RULES.raidScripShare);
+    const lost = Math.floor(s.scrip * RULES.raidScripShare), happy = s.happiness, threat = s.threat;
     s.scrip -= lost;
     s.happiness = clamp(s.happiness - RULES.raidHappiness, 0, 100);
     s.threat = 0;
-    state.log.push({ day, kind: 'raid', xp: 0, scrip: -lost, happy: -RULES.raidHappiness, threat: 0, text: `Raid! Lost ${lost} scrip and ${RULES.raidHappiness} happiness.` });
+    state.log.push({ day, kind: 'raid', xp: 0, scrip: -lost, happy: s.happiness - happy, threat: -threat, text: `Raid! Lost ${lost} scrip and ${RULES.raidHappiness} happiness.` });
   }
 }
 
@@ -145,8 +151,8 @@ export function complete(state, id, now = new Date(), occ = null) {
   const isBonus = state.bonus && state.bonus.itemId === id && state.bonus.accepted && state.bonus.day === day;
   let r = { ...(RULES.reward[isBonus ? 'bonus' : it.type] || RULES.reward.reminder) };
   if (it.penalized) { r.xp = Math.round(r.xp * RULES.lateRewardFactor); r.scrip = Math.round(r.scrip * RULES.lateRewardFactor); }
-  it.done = true; it.doneDay = day; it.doneAt = now.getTime(); it.reward = r;
-  apply(state, day, isBonus ? 'bonus' : it.type, r, it.title);
+  it.done = true; it.doneDay = day; it.doneAt = now.getTime();
+  it.reward = apply(state, day, isBonus ? 'bonus' : it.type, r, it.title);
   return r;
 }
 
@@ -164,8 +170,7 @@ function completeOcc(state, it, occ, day, now) {
   }
   let r = { ...(RULES.reward[it.type] || RULES.reward.reminder) };
   if (occ < day) { r.xp = Math.round(r.xp * RULES.lateRewardFactor); r.scrip = Math.round(r.scrip * RULES.lateRewardFactor); r.happy = 0; r.threat = 0; }
-  it.hits[occ] = { at: now.getTime(), r };
-  apply(state, day, it.type, r, it.title);
+  it.hits[occ] = { at: now.getTime(), r: apply(state, day, it.type, r, it.title) };
   return r;
 }
 
@@ -210,13 +215,13 @@ export function rollover(state, now = new Date()) {
       for (const it of missed) {
         const cost = missCost(state.stats.missStreak);
         if (!it.repeat) it.penalized = day;
-        apply(state, day, 'miss', { happy: -cost, threat: RULES.threatPerMiss }, `Missed: ${it.title}`);
+        apply(state, day, 'miss', { happy: -cost, threat: RULES.threatPerMiss }, `Missed: ${it.title}`, { id: `miss:${day}:${it.id}`, item: it.id });
         events.push(`Missed "${it.title}" (-${cost} happiness)`);
       }
       state.stats.missStreak++;
     } else {
       state.stats.missStreak = 0;
-      if (doneMain) apply(state, day, 'goodday', { happy: RULES.goodDayBonus }, 'Clean day');
+      if (doneMain) apply(state, day, 'goodday', { happy: RULES.goodDayBonus }, 'Clean day', { id: `good:${day}` });
     }
     state.history[day] = state.stats.happiness;
     state.lastDay = addDays(day, 1);
@@ -241,7 +246,7 @@ function prune(state, day) {
   const cutoff = addDays(day, -120);
   state.log = state.log.filter(l => l.day >= cutoff);
   for (const k of Object.keys(state.history)) if (k < addDays(day, -400)) delete state.history[k];
-  state.items = state.items.filter(i => !(i.done && i.doneDay && i.doneDay < cutoff) && !(i.repeat?.end && i.repeat.end < cutoff));
+  state.items = state.items.filter(i => !(i.done && i.doneDay && i.doneDay < cutoff && !(i.date >= cutoff)) && !(i.repeat?.end && i.repeat.end < cutoff));
   const keep = addDays(day, -800); // recurring records are kept for about two years
   for (const i of state.items) if (i.hits) for (const k of Object.keys(i.hits)) if (k < keep) delete i.hits[k];
 }

@@ -13,6 +13,7 @@
 // Turning access off deletes the doc; making a new key cuts the old one off.
 
 import { occursOn } from './repeat.js';
+import { reschedule } from './game.js';
 import { cleanUrl, labelFor, MAX_LINKS } from './links.js';
 
 const DAY = 864e5;
@@ -132,6 +133,7 @@ export function applyChange(state, change, complete, day, now = new Date()) {
   const it = state.items.find(i => i.id === change.id);
   if (!it) return null;
   if (change.kind === 'update') {
+    if ('date' in change.set) reschedule(it, change.set.date, undefined, day);   // a new day is a fresh deadline
     for (const [k, v] of Object.entries(change.set)) { if ((k === 'place' || k === 'links') && !v) delete it[k]; else it[k] = v; }
     if ('place' in change.set) delete it.geo;   // the pin belonged to the old place
     return `updated “${it.title}”`;
@@ -151,7 +153,7 @@ export function applyChange(state, change, complete, day, now = new Date()) {
 }
 
 // Watch bridge/{key}: keep the view up to date and apply Claude's requests.
-export function mountClaude({ getKey, getState, getFirebase, onChanges, complete, dayOf }) {
+export function mountClaude({ getKey, getState, getFirebase, onChanges, complete, dayOf, ready = Promise.resolve() }) {
   let keyNow = null, unsub = null, ref = null, fb = null, pushed = '', timer = null, busy = false;
 
   async function connect() {
@@ -159,6 +161,7 @@ export function mountClaude({ getKey, getState, getFirebase, onChanges, complete
     if (key === keyNow) return;
     keyNow = key; unsub?.(); unsub = null; ref = null; pushed = '';
     if (!key) return;
+    await ready;   // sync first, so requests are checked against the real quest log
     fb = await getFirebase().catch(() => null);
     if (!fb || keyNow !== key) return;
     ref = fb.sdk.doc(fb.db, 'bridge', key);
@@ -173,7 +176,6 @@ export function mountClaude({ getKey, getState, getFirebase, onChanges, complete
     if (busy || !ref) return;
     busy = true;
     try {
-      const state = getState();
       const results = [];
       await fb.sdk.runTransaction(fb.db, async tx => {
         results.length = 0;
@@ -183,7 +185,7 @@ export function mountClaude({ getKey, getState, getFirebase, onChanges, complete
         if (!todo.length) return;
         const t = new Date().toISOString();
         for (const op of todo) {
-          const c = check(state, op);
+          const c = check(getState(), op);
           results.push(c);
           applied[op.id] = { at: t, ok: c.ok, msg: c.ok ? 'applied' : c.msg };
         }
@@ -193,7 +195,8 @@ export function mountClaude({ getKey, getState, getFirebase, onChanges, complete
         for (const id of Object.keys(applied)) if (!ops.some(o => o.id === id) && Date.parse(applied[id].at) < old) delete applied[id];
         tx.update(ref, { applied, ops });
       });
-      const done = [];
+      // Read the state only now: a sync may have replaced it while we waited.
+      const state = getState(), done = [];
       for (const c of results) if (c.ok) { const m = applyChange(state, c.change, complete, dayOf(state)); if (m) done.push(m); }
       if (done.length) onChanges(done);
     } catch (e) { console.warn('claude ops', e); }

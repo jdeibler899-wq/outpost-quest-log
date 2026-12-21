@@ -6,20 +6,22 @@ import { mapsUrl, attachPlaceBox } from './places.js';
 import * as notify from './notify.js';
 import { smoothTyping } from './type.js';
 import { describe as repeatText, track, grid, cleanRule, occursOn } from './repeat.js';
-import { loadLocal, save, adopt, connectRemote, remoteName, syncUser, signIn, signOutSync, firebaseConfig, setFirebaseConfig, syncError, firebaseHandle, signInResult } from './store.js';
+import { undoStep } from './undo.js';
+import { loadLocal, save, adopt, connectRemote, refreshRemote, remoteName, syncUser, signIn, signOutSync, firebaseConfig, setFirebaseConfig, syncError, firebaseHandle, signInResult } from './store.js';
 import { mountInbox, inboxKeyFromHash } from './inbox.js';
 import { mountClaude, newKey } from './claude.js';
 import { toICS, fromICS } from './ics.js';
 import { sync as gcalSync, AuthError } from './gcal.js';
 import { savedToken, forgetToken, connectGoogleCalendar } from './gcal-auth.js';
-import { parseLinks, linksText, linkButtons, LINK_PRESETS, storeFile, dropFile, openFile, sizeText } from './links.js';
+import { parseLinks, linksText, linkButtons, LINK_PRESETS, storeFile, dropFile, sweepFiles, openFile, sizeText } from './links.js';
 import { ripples, boot, sfx, setSound, buzz, countTo, segments, burst, banner, enter, glitch, ticker, radar, rankFor } from './fx.js';
 
 {
 // ---------- state ----------
 let state = migrate(loadLocal()) || newState();
+adopt(state);                  // filling in defaults is not an edit
 let drafts = [];
-const ui = { tab: 'stat', calView: 'week', calSel: null, setupSec: null };
+const ui = { tab: 'stat', calView: 'week', calSel: null, setupSec: null, allSides: false };
 
 function migrate(s) {
   if (!s || s.v !== 1) return null;
@@ -47,13 +49,16 @@ const tday = () => today(state, now());
 const byTime = (a, b) => (a.time || '00:00').localeCompare(b.time || '00:00');
 const CHECK = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 7.5l3.2 3L12 3.5"/></svg>';
 
-// Undo: every commit remembers the state before it.
+// Undo: every commit remembers the state before and after it, and undoing puts
+// back only what that commit changed (see undo.js).
 const undoStack = [];
 let committed = null;          // JSON of the state after the last commit
+// Save without an undo step.
+function keep() { save(state); committed = JSON.stringify(state); }
 function commit(msg, { undoable = true, go = null } = {}) {
-  if (undoable && committed) { undoStack.push(committed); if (undoStack.length > 30) undoStack.shift(); }
-  save(state);
-  committed = JSON.stringify(state);
+  const before = committed;
+  keep();
+  if (undoable && before) { undoStack.push({ before, after: committed }); if (undoStack.length > 30) undoStack.shift(); }
   render();
   gcalSoon();
   if (msg) toast(msg, undoable && undoStack.length ? undo : null, go);
@@ -62,17 +67,8 @@ function commit(msg, { undoable = true, go = null } = {}) {
 function undo() {
   const prev = undoStack.pop();
   if (!prev) { toast('Nothing to undo'); return; }
-  const back = JSON.parse(prev), t = Date.now();
-  // Anything the undo brings back or changes counts as a fresh edit, so sync keeps it.
-  const cur = new Map([...state.items, ...state.habits].map(r => [r.id, JSON.stringify(r)]));
-  for (const r of [...back.items, ...back.habits]) {
-    if (cur.get(r.id) !== JSON.stringify(r)) { r.updated = t; delete back.deleted?.[r.id]; }
-  }
-  back.deleted = { ...state.deleted, ...back.deleted };
-  for (const r of [...back.items, ...back.habits]) if (back.deleted[r.id] && r.updated === t) delete back.deleted[r.id];
-  state = back;
-  save(state);
-  committed = JSON.stringify(state);
+  state = undoStep(state, JSON.parse(prev.before), JSON.parse(prev.after));
+  keep(); gcalSoon();
   sfx('undo');
   render();
   toast('Undone');
@@ -114,7 +110,7 @@ function whereIs(it) {
   const day = tday();
   if (it.type === 'review') return { text: 'in Needs review on Capture', tab: 'add' };
   const d = it.repeat ? (occursOn(it.repeat, it.date, day) ? day : it.date) : it.date;
-  if (!d) return { text: 'in Side quests on Today', tab: 'stat' };
+  if (!d) return { text: 'in Side quests and no date on Today', tab: 'stat' };
   if (d === day) return { text: it.time ? `on Today at ${fmtTime(it.time)}` : 'on Today, under Anytime', tab: 'stat' };
   if (d <= addDays(day, 7)) return { text: `in Coming up, ${fmtDay(d)}`, tab: 'stat', day: d };
   return { text: `on the calendar, ${fmtDay(d)}`, tab: 'cal', day: d };
@@ -122,7 +118,8 @@ function whereIs(it) {
 function showItem(it) {
   const w = whereIs(it);
   if (w.tab === 'cal') { ui.calSel = w.day; }
-  location.hash = w.tab;
+  if (!it.date) ui.allSides = true;
+  if (ui.tab === w.tab) render(); else location.hash = w.tab;
   if (w.tab === 'cal') renderCal();
   setTimeout(() => {
     const el = document.querySelector(`.screen.on [data-id="${CSS.escape(it.id)}"]`);
@@ -243,12 +240,13 @@ function renderStat() {
   $('soon-list').innerHTML = soon.length ? html + (soon.length > SOON_MAX ? `<a class="meta" href="#cal">+${soon.length - SOON_MAX} more on the calendar</a>` : '')
     : empty('Nothing scheduled in the next 7 days.');
 
-  // side quests with no day (today's dated ones are already in the timeline)
-  const sides = state.items.filter(i => i.type === 'side' && !i.repeat && !i.done && (!i.date || i.date > day) && i.id !== (state.bonus?.accepted ? bonusId : null));
+  // side quests, and anything else with no day (today's dated ones are already in the timeline)
+  const sides = state.items.filter(i => i.type !== 'review' && !i.repeat && !i.done && (!i.date || (i.type === 'side' && i.date > day)) && i.id !== (state.bonus?.accepted ? bonusId : null))
+    .sort((a, b) => (a.type !== 'main') - (b.type !== 'main'));
   const openSides = sides.filter(i => !i.done).length;
-  const SIDE_MAX = 8;
+  const SIDE_MAX = ui.allSides ? Infinity : 8;
   $('side-count').textContent = openSides ? `${openSides} open` : '';
-  $('side-list').innerHTML = sides.length ? sides.slice(0, SIDE_MAX).map(i => itemRow(i, { showDate: true })).join('') + (sides.length > SIDE_MAX ? `<div class="meta">+${sides.length - SIDE_MAX} more</div>` : '') : empty('No side quests. Things without a deadline land here.');
+  $('side-list').innerHTML = sides.length ? sides.slice(0, SIDE_MAX).map(i => itemRow(i, { showDate: true })).join('') + (sides.length > 8 ? `<button type="button" class="btn sm" data-act="all-sides">${ui.allSides ? 'Show fewer' : `Show ${sides.length - 8} more`}</button>` : '') : empty('No side quests. Things without a deadline land here.');
 
   renderDoneToday(day);
   renderRegionWeek(day);
@@ -852,7 +850,7 @@ form.addEventListener('submit', e => {
 });
 sheet.addEventListener('click', e => { if (e.target === sheet) sheet.close(); });
 
-let sheetGeo = null, sheetFiles = [], sheetFiles0 = [], sheetRemoved = [];
+let sheetGeo = null, sheetFiles = [];
 const fileUsed = id => state.items.some(i => i.files?.some(f => f.id === id)) || drafts.some(d => d.files?.some(f => f.id === id));
 function fileChips(list, rmAct) {
   return list.map((f, i) => `<span class="fchip"><button type="button" data-fopen="${i}" title="Open ${esc(f.name)}">${esc(f.name)} <i>${sizeText(f.size)}</i></button><button type="button" data-frm="${i}" aria-label="Remove ${esc(f.name)}">×</button></span>`).join('');
@@ -866,7 +864,7 @@ function wireSheetExtras() {
   const list = $('e-files');
   sheetFiles = (form.dataset.files ? JSON.parse(form.dataset.files) : []).slice();
   const draw = () => { list.innerHTML = fileChips(sheetFiles) || '<span class="meta" style="margin:0">None</span>'; };
-  draw(); sheetFiles0 = sheetFiles.slice(); sheetRemoved = [];
+  draw();
   list.onclick = async e => {
     const o = e.target.closest('[data-fopen]'), r = e.target.closest('[data-frm]');
     if (o) { if (!(await openFile(sheetFiles[+o.dataset.fopen]))) toast('That file is on another device'); }
@@ -917,8 +915,6 @@ function editSheet(it, { isNew = false, isDraft = false } = {}, onSave, onDelete
     if ((p.date || p.time) && (p.date || null) === (d.date || null) && (!p.time || p.time === d.time)) title = p.title;
     const repeat = readRepeat(d.date || tday());
     const links = parseLinks(d.links);
-    for (const f of sheetFiles0) if (!sheetFiles.some(x => x.id === f.id)) sheetRemoved.push(f);
-    setTimeout(() => sheetRemoved.forEach(f => { if (!fileUsed(f.id)) dropFile(f.id); }), 400);
     onSave({ links: links.length ? links : null, files: sheetFiles.length ? sheetFiles : null, title, type: d.type, region: d.region || null, date: (repeat && !d.date) ? tday() : d.date || null, time: d.time || null, notes: d.notes.trim(), repeat, place: d.place.trim() || null, geo: d.place.trim() ? sheetGeo : null, icon: d.icon || null, alert: d.alert === '' ? null : d.alert === 'none' ? 'none' : +d.alert });
   });
   wireRepeat();
@@ -1032,13 +1028,15 @@ function liveFill(isNew) {
 }
 
 function habitSheet(h) {
+  const id = h?.id;
   openSheet(`<h2>${h ? 'Edit perk' : 'New perk'}</h2>
     <label class="f"><span class="lbl">Habit</span><input type="text" name="name" id="h-name" required placeholder="Morning run" value="${esc(h?.name || '')}"></label>
     <label class="f"><span class="lbl">Perk name</span><input type="text" name="perk" id="h-perk" required placeholder="Iron Will" value="${esc(h?.perk || '')}"></label>
     <div class="meta">Do it on ${RULES.perkDays} days to earn the perk. Days don’t have to be in a row.</div>
     <div class="btns"><button class="btn pri wide" value="save">Save</button>${h ? '<button class="btn" value="delete" formnovalidate>Delete</button>' : ''}<button class="btn" value="cancel" formnovalidate>Cancel</button></div>`,
   (v, d) => {
-    if (v === 'delete') { state.habits = state.habits.filter(x => x !== h); commit('Perk removed'); return; }
+    h = id && state.habits.find(x => x.id === id);   // a sync may have replaced it while the sheet was open
+    if (v === 'delete') { state.habits = state.habits.filter(x => x.id !== id); commit('Perk removed'); return; }
     if (h) Object.assign(h, { name: d.name.trim(), perk: d.perk.trim() });
     else state.habits.push({ id: uid(), name: d.name.trim(), perk: d.perk.trim(), days: [], earned: null });
     commit(h ? 'Saved' : 'Perk added');
@@ -1072,14 +1070,17 @@ async function saveFile(filename, data, mime) {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
-function openEdit(it) {
-  editSheet(it, {}, patch => {
+function openEdit(shown) {
+  editSheet(shown, {}, patch => {
+    // A sync may have replaced the item while the sheet was open: change the current one.
+    let it = state.items.find(i => i.id === shown.id);
+    if (!it) { it = { ...shown }; state.items.push(it); }
     // moving a missed quest to a new date gives it a fresh deadline
     if (patch.date !== it.date && (!patch.date || patch.date >= tday())) it.penalized = null;
     if (patch.repeat) { it.hits ||= {}; it.done = false; it.doneDay = null; } else delete it.repeat;
     Object.assign(it, patch); if (!patch.repeat) delete it.repeat; for (const k of ['geo', 'alert', 'icon', 'links', 'files']) if (it[k] == null) delete it[k]; pickBonus(state, tday()); commit('Saved');
   },
-    () => { state.items = state.items.filter(i => i !== it); for (const f of it.files || []) if (!fileUsed(f.id)) dropFile(f.id); commit('Deleted'); });
+    () => { state.items = state.items.filter(i => i.id !== shown.id); commit('Deleted'); });
 }
 
 // ---------- actions ----------
@@ -1114,6 +1115,7 @@ document.addEventListener('click', e => {
       openQuick(it, r.left, r.bottom + 6, { focusMove: true });
       break;
     }
+    case 'all-sides': ui.allSides = !ui.allSides; renderStat(); break;
     case 'fortify':
       if (fortify(state, now())) { blip(); commit(`Threat -${RULES.fortifyAmount}`); }
       break;
@@ -1142,11 +1144,11 @@ document.addEventListener('click', e => {
       break;
     case 'draft-edit': {
       const i = +btn.closest('[data-draft]').dataset.draft, d = drafts[i];
-      editSheet(d, { isDraft: true }, patch => { Object.assign(d, patch, { flags: [] }); draftsTouched = true; renderAdd(); });
+      editSheet(d, { isDraft: true }, patch => { Object.assign(d, patch, { flags: [], touched: true }); renderAdd(); });
       break;
     }
     case 'draft-drop':
-      drafts.splice(+btn.closest('[data-draft]').dataset.draft, 1); draftsTouched = true; renderAdd();
+      dropped.push(...drafts.splice(+btn.closest('[data-draft]').dataset.draft, 1).map(d => d.raw)); renderAdd();
       break;
     case 'pick':
       ui.calSel = btn.dataset.day; renderCal();
@@ -1199,23 +1201,25 @@ $('qa-go').onclick = quickAdd;
 }
 
 
-$('sort').onclick = () => {
-  const text = $('cap-text').value.trim();
-  if (!text) { toast('Type something first'); return; }
-  drafts = applyCap(sortInput(text, now()));
-  renderAdd();
-};
-let liveTimer, draftsTouched = false;
-const resortLive = () => {
+// Sort what's in the box. Items you already edited or removed below stay that
+// way (matched by the words they came from) while the rest is sorted afresh.
+let liveTimer, dropped = [];
+function resort() {
   clearTimeout(liveTimer);
-  liveTimer = setTimeout(() => {
-    if (draftsTouched && drafts.length) return;
-    const text = $('cap-text').value.trim();
-    drafts = text ? applyCap(sortInput(text, now())) : [];
-    draftsTouched = false;
-    renderAdd();
-  }, 280);
-};
+  const text = $('cap-text').value.trim(), edited = drafts.filter(d => d.touched), out = [];
+  const gone = dropped.slice();
+  for (const d of applyCap(text ? sortInput(text, now()) : [])) {
+    const g = gone.indexOf(d.raw), k = edited.findIndex(x => x.raw === d.raw);
+    if (g >= 0) gone.splice(g, 1);
+    else if (k >= 0) out.push(...edited.splice(k, 1));
+    else out.push(d);
+  }
+  if (!text) dropped = [];
+  drafts = out;
+  renderAdd();
+}
+const resortLive = () => { clearTimeout(liveTimer); liveTimer = setTimeout(resort, 280); };
+$('sort').onclick = () => { if ($('cap-text').value.trim()) resort(); else toast('Type something first'); };
 $('cap-text').addEventListener('input', resortLive);
 $('cap-opts').addEventListener('input', () => { renderCapSummary(); resortLive(); });
 $('co-clear').onclick = () => { resetCapOpts(); renderCapSummary(); resortLive(); };
@@ -1245,15 +1249,17 @@ document.addEventListener('keydown', e => {
   if (e.key === 'n' || e.key === 'N') { e.preventDefault(); location.hash = 'add'; setTimeout(() => $('cap-text').focus(), 50); }
 });
 $('confirm-all').onclick = () => {
+  resort();   // take in anything typed since the last sort
+  if (!drafts.length) return;
   const added = [];
-  for (const d of drafts) added.push({ id: uid(), title: d.title, type: d.type, region: d.region, date: d.date, time: d.time, notes: d.notes || '', done: false, created: Date.now(), ...(d.place ? { place: d.place } : {}), ...(d.alert != null ? { alert: d.alert } : {}), ...(d.links?.length ? { links: d.links } : {}), ...(d.files?.length ? { files: d.files } : capFiles.length ? { files: capFiles.slice() } : {}), ...(d.repeat ? { repeat: d.repeat, hits: {} } : {}) });
+  for (const d of drafts) added.push({ id: uid(), title: d.title, type: d.type, region: d.region, date: d.date, time: d.time, notes: d.notes || '', done: false, created: Date.now(), ...(d.place ? { place: d.place, ...(d.geo ? { geo: d.geo } : {}) } : {}), ...(d.icon ? { icon: d.icon } : {}), ...(d.alert != null ? { alert: d.alert } : {}), ...(d.links?.length ? { links: d.links } : {}), ...(d.files?.length ? { files: d.files } : capFiles.length ? { files: capFiles.slice() } : {}), ...(d.repeat ? { repeat: d.repeat, hits: {} } : {}) });
   state.items.push(...added);
-  drafts = []; draftsTouched = false; $('cap-text').value = ''; capFiles = []; resetCapOpts(); renderCapFiles(); renderCapSummary();
+  drafts = []; dropped = []; $('cap-text').value = ''; capFiles = []; resetCapOpts(); renderCapFiles(); renderCapSummary();
   pickBonus(state, tday());
   const f = filedMsg(added);
   blip(); commit(f.msg, { go: f.go });
 };
-$('discard').onclick = () => { drafts = []; for (const f of capFiles) if (!fileUsed(f.id)) dropFile(f.id); capFiles = []; renderCapFiles(); renderAdd(); };
+$('discard').onclick = () => { drafts = []; dropped = []; for (const f of capFiles) if (!fileUsed(f.id)) dropFile(f.id); capFiles = []; renderCapFiles(); renderAdd(); };
 $('cap-manual').onclick = () => editSheet({ title: '', type: 'main', region: 'work', date: tday(), time: '17:00' }, { isNew: true }, patch => {
   if (!patch.repeat) delete patch.repeat;
   const it = { id: uid(), ...patch, done: false, created: Date.now(), ...(patch.repeat ? { hits: {} } : {}) };
@@ -1340,11 +1346,20 @@ $('imp').onchange = async e => {
   try {
     const s = migrate(JSON.parse(await f.text()));
     if (!s) throw 0;
-    confirmSheet('Restore backup?', `This replaces everything here with the backup (${s.items.length} items).`, 'Restore', () => { state = s; rollover(state, now()); commit('Restored'); });
+    confirmSheet('Restore backup?', `This replaces everything here with the backup (${s.items.length} items).`, 'Restore', () => {
+      // The backup replaces everything, on every synced device.
+      const t = Date.now();
+      s.resetAt = t; s.deleted = { ...state.deleted };
+      for (const r of [...s.items, ...s.habits]) { r.updated = t; delete s.deleted[r.id]; }
+      // Calendar links only for what's in the backup: nothing gets deleted in Google.
+      const ids = new Set(s.items.map(i => i.id));
+      s.gcal = { ...state.gcal, map: Object.fromEntries(Object.entries(state.gcal?.map || {}).filter(([id]) => ids.has(id))) };
+      state = s; rollover(state, now()); commit('Restored');
+    });
   } catch { toast('That file isn’t an Outpost backup'); }
 };
 $('reset').onclick = () => confirmSheet('Reset everything?', 'This deletes all items, perks and history here. Back up first if you might want them.', 'Reset', () => {
-  const keep = state.settings; state = newState(); state.settings = keep; commit('Reset');
+  const { settings, deleted } = state; state = Object.assign(newState(), { settings, gcal: { map: {} }, deleted, resetAt: Date.now() }); commit('Reset');
 });
 $('demo').onclick = () => confirmSheet('Load sample week?', 'Adds sample quests, events, perks and a week of happiness history so you can see every screen working. You can reset afterwards.', 'Load', () => { loadDemo(); commit('Sample week loaded'); });
 
@@ -1426,13 +1441,11 @@ applySettings();
 ripples();
 smoothTyping(() => { if (state.settings.sound) sfx('type'); });
 seen = marks();
-const bootEvents = rollover(state, now());
-save(state);
 {
   const lv = levelInfo(state.stats.xp), d = tday();
   const due = state.items.filter(i => i.type === 'main' && !i.done && i.date && i.date <= d).length;
   boot([
-    'OUTPOST OS v0.15  ·  PERSONAL TERMINAL',
+    'OUTPOST OS v0.16  ·  PERSONAL TERMINAL',
     '(C) 2026 OUTPOST COUNCIL. NO WARRANTY. MAYBE SOME.',
     '',
     `> MEMORY CHECK ............ OK`,
@@ -1445,8 +1458,7 @@ save(state);
     'WELCOME BACK.',
   ], () => {
     const missed = notify.missedSinceLastOpen(state, itemsOn);
-    if (missed.length) bootEvents.push(missed.length === 1 ? `Missed alert: ${missed[0].it.title} at ${fmtTime(missed[0].it.time)}` : `Missed ${missed.length} alerts: ${missed.slice(0, 3).map(a => a.it.title).join(', ')}${missed.length > 3 ? '…' : ''}`);
-    bootEvents.forEach((m, i) => setTimeout(() => toast(m), 300 + i * 2400)); celebrate();
+    if (missed.length) toast(missed.length === 1 ? `Missed alert: ${missed[0].it.title} at ${fmtTime(missed[0].it.time)}` : `Missed ${missed.length} alerts: ${missed.slice(0, 3).map(a => a.it.title).join(', ')}${missed.length > 3 ? '…' : ''}`);
   });
 }
 // Email summary card (js/inbox.js). Its key arrives once through an #inbox=KEY link.
@@ -1454,7 +1466,7 @@ const inbox = mountInbox($('inbox-card'), { getKey: () => state.settings.inboxKe
 function takeInboxKey() {
   const k = inboxKeyFromHash();
   if (!k) return;
-  state.settings.inboxKey = k; save(state); inbox.refresh();
+  state.settings.inboxKey = k; keep(); inbox.refresh();
   toast('Email summary connected');
 }
 takeInboxKey();
@@ -1462,7 +1474,10 @@ addEventListener('hashchange', takeInboxKey);
 
 // Claude access (js/claude.js): a private copy Claude can read, and requests
 // from Claude to add, change or finish quests, applied here with undo.
+let syncReady;
+const firstSync = new Promise(r => { syncReady = r; });
 var bridge = mountClaude({
+  ready: firstSync,
   getKey: () => state.settings.claudeKey, getState: () => state, getFirebase: firebaseHandle, complete,
   dayOf: s => today(s, now()),
   onChanges: done => { blip(); commit(done.length === 1 ? `Claude ${done[0]}` : `Claude made ${done.length} changes: ${done.join(', ')}`); },
@@ -1490,15 +1505,32 @@ function renderClaude() {
 }
 route();
 committed = JSON.stringify(state);
+// Close out days that have ended. The cloud copy comes first (if it answers in
+// time), so a quest finished on another device isn't counted as missed here.
+const atMost = (p, ms) => Promise.race([p, new Promise(r => setTimeout(r, ms))]);
+let closing = false;
+async function closeDays(synced) {
+  if (closing) return;
+  closing = true;
+  try {
+    if (state.lastDay < tday()) await atMost(synced(), 6000);
+    const ev = rollover(state, now());
+    if (JSON.stringify(state) !== committed) { keep(); render(); }
+    ev.forEach((m, i) => setTimeout(() => toast(m), i * 2400));
+    if (ev.length) celebrate();
+  } finally { closing = false; }
+}
+let pointerOn = false;
+for (const [t, on] of [['pointerdown', true], ['pointerup', false], ['pointercancel', false]]) addEventListener(t, () => { pointerOn = on; }, true);
 setInterval(() => {
-  const ev = rollover(state, now());
-  if (ev.length || JSON.stringify(state) !== committed) { save(state); committed = JSON.stringify(state); render(); }
-  ev.forEach(m => toast(m));
-  if (ev.length) celebrate();
+  closeDays(refreshRemote);
+  // keep the Now line and the countdown moving
+  if (ui.tab === 'stat' && !document.hidden && !pointerOn && !qm) renderStat();
 }, 60000);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
-  rollover(state, now()); render();
+  render();
+  if (remoteName()) closeDays(refreshRemote); else retrySync();
   const missed = notify.missedSinceLastOpen(state, itemsOn);
   if (missed.length) toast(missed.length === 1 ? `Missed alert: ${missed[0].it.title}` : `Missed ${missed.length} alerts`);
 });
@@ -1508,13 +1540,28 @@ function startSync() {
     const r = migrate(merged);
     if (!r) return;
     state = r;
-    const ev = rollover(state, now());
-    if (ev.length) save(state); else adopt(state);
-    committed = JSON.stringify(state);
+    pickBonus(state, tday());
+    keep();
     render();
   }).then(ok => { if (ok) render(); return ok; });
 }
-startSync().then(ok => {
+// Opened offline, or the connection dropped: try again when it's back.
+let retryTimer, retryIn = 15000, starting = null;
+const connectSync = () => starting ||= startSync().then(ok => {
+  clearTimeout(retryTimer);
+  if (ok || !syncError()) syncReady();
+  if (ok) retryIn = 15000;
+  else if (syncError()) { retryTimer = setTimeout(connectSync, retryIn); retryIn = Math.min(retryIn * 2, 300000); }
+  return ok;
+}).finally(() => { starting = null; });
+function retrySync() {
+  if (!remoteName() && syncError()) connectSync().then(() => closeDays(async () => {}));
+  else closeDays(refreshRemote);
+}
+addEventListener('online', retrySync);
+const firstConnect = connectSync();
+atMost(firstConnect, 6000).then(() => closeDays(async () => {})).then(() => sweepFiles(new Set([...state.items, ...drafts].flatMap(i => i.files || []).concat(capFiles, sheetFiles).map(f => f.id))));
+firstConnect.then(ok => {
   const n = signInResult();
   if (!n) return;
   if (n.error) signInHelp(n.error);
@@ -1570,7 +1617,7 @@ async function renderSync() {
     : `<div class="meta" style="margin:0 0 8px">Sign in to sync this device with your other devices and the iPhone app.</div>
        <div class="btns"><button class="btn pri" type="button" id="fb-google">Sign in with Google</button></div>`;
   if ($('fb-google')) $('fb-google').onclick = async () => {
-    try { await signIn('google'); syncInfo = null; const ok = await startSync(); renderSetup(); if (ok) toast('Signed in. Sync is on'); else signInHelp(syncError()); }
+    try { await signIn('google'); syncInfo = null; const ok = await connectSync(); renderSetup(); if (ok) toast('Signed in. Sync is on'); else signInHelp(syncError()); }
     catch (e) { console.warn(e); signInHelp(e); }
   };
   if ($('fb-out')) $('fb-out').onclick = async () => { await signOutSync(); syncInfo = null; toast('Signed out. Saving on this device only'); renderSetup(); };
@@ -1585,16 +1632,19 @@ function gcalSoon(ms = 4000) {
   clearTimeout(gTimer); gTimer = setTimeout(() => gcalRun(false), ms);
 }
 async function gcalRun(manual, token = savedToken()) {
+  await atMost(firstSync, 8000);
   if (gBusy || !state.gcal?.on) return;
   if (!token) { if (manual) toast('Tap Connect to sign in to Google again'); renderGcal(); return; }
   gBusy = true; gMsg = 'Syncing…'; renderGcal();
   try {
-    const n = await gcalSync(token, state, {
+    const n = await gcalSync(token, () => state, {
       today: tday(),
-      mkItem: f => ({ id: uid(), title: f.title, type: 'event', region: sortInput(f.title, now())[0]?.region || 'self', date: f.date, time: f.time, dur: f.dur, notes: f.notes, place: f.place, done: false, created: Date.now() }),
+      mkItem: f => ({ id: uid(), title: f.title, type: 'event', region: sortInput(f.title, now())[0]?.region || 'self', date: f.date, time: f.time, dur: f.dur, ...(f.days ? { days: f.days } : {}), notes: f.notes, place: f.place, done: false, created: Date.now() }),
     });
     gMsg = n.sent || n.got || n.removed ? `Synced: ${n.sent} sent, ${n.got} received${n.removed ? `, ${n.removed} removed` : ''}` : 'Up to date';
-    if (n.sent || n.got || n.removed) { gBusy = false; commit(manual ? gMsg : null, { undoable: false }); }
+    if (n.refused) gMsg += `. ${n.refused} belong to someone else, so Google kept its own version`;
+    if (!(n.sent || n.got || n.removed)) keep();
+    else { gBusy = false; commit(manual ? gMsg : null, { undoable: false }); }
   } catch (e) {
     console.warn(e);
     if (e instanceof AuthError) { forgetToken(); gMsg = 'Google sign-in expired. Tap Connect.'; }
@@ -1621,13 +1671,13 @@ function renderGcal() {
   if (conn) conn.onclick = async () => {
     try {
       const t = await connectGoogleCalendar();
-      state.gcal ||= { map: {} }; state.gcal.on = true; save(state);
+      state.gcal ||= { map: {} }; state.gcal.on = true; keep();
       gMsg = ''; await gcalRun(true, t);
     } catch (e) { console.warn(e); gMsg = SIGNIN_HELP[e.code] || (e.code === 'gcal/no-token' ? 'Google gave no calendar access. Try again and tick the calendar box.' : `Couldn’t connect: ${e.message}`); toast(gMsg); renderGcal(); }
   };
   if ($('g-now')) $('g-now').onclick = () => gcalRun(true);
-  if ($('g-off')) $('g-off').onclick = () => { state.gcal.on = false; forgetToken(); gMsg = ''; save(state); renderGcal(); toast('Google Calendar sync is off. Nothing was deleted'); };
-  if ($('g-q')) $('g-q').onclick = () => { state.gcal.quests = state.gcal.quests === false; save(state); renderGcal(); gcalSoon(500); };
+  if ($('g-off')) $('g-off').onclick = () => { state.gcal.on = false; forgetToken(); gMsg = ''; keep(); renderGcal(); toast('Google Calendar sync is off. Nothing was deleted'); };
+  if ($('g-q')) $('g-q').onclick = () => { state.gcal.quests = state.gcal.quests === false; keep(); renderGcal(); gcalSoon(500); };
 }
 gcalSoon(2500);
 setInterval(() => { if (!document.hidden) gcalSoon(500); }, 5 * 60000);

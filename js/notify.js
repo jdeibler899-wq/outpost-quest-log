@@ -38,7 +38,7 @@ export function alertsBetween(state, itemsOn, from, to) {
       const [h, m] = it.time.split(':').map(Number);
       const at = fromKey(d); at.setHours(h, m, 0, 0);
       const fire = at.getTime() - lead * 60000;
-      if (fire >= from && fire <= to) out.push({ key: `${it.id}@${d}`, fire, at: at.getTime(), it, day: d, lead });
+      if (fire >= from && fire <= to) out.push({ key: `${it.id}@${d}@${it.time}`, fire, at: at.getTime(), it, day: d, lead });
     }
   }
   return out.sort((a, b) => a.fire - b.fire);

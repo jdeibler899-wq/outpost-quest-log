@@ -77,6 +77,12 @@ export async function storeFile(file) {
 }
 export const getFile = id => tx('readonly', s => s.get(id));
 export const dropFile = id => tx('readwrite', s => s.delete(id)).catch(() => {});
+// Files whose task is gone. Done when the app opens, so Undo can still bring a
+// task back with its files. Ids start with the time they were made; anything from
+// the last day is left alone, since another tab may still be filing it.
+export async function sweepFiles(used) {
+  try { for (const id of await tx('readonly', s => s.getAllKeys())) if (!used.has(id) && parseInt(id.slice(0, 8), 36) < Date.now() - 864e5) await dropFile(id); } catch {}
+}
 export const sizeText = n => n < 1024 ? n + ' B' : n < 1048576 ? Math.round(n / 1024) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
 export async function openFile(f) {
   const b = await getFile(f.id);

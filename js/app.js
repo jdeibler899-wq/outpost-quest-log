@@ -1663,8 +1663,9 @@ function renderGcal() {
   box.innerHTML = g.on
     ? `<div class="row"><div><div class="ttl" style="font-size:17px">${live ? 'Connected' : 'Needs a quick sign-in'}</div><div class="meta">${esc(gMsg || (last ? `Last sync ${last}` : ''))}</div></div>
          <div class="btns">${live ? '<button class="btn out" type="button" id="g-now">Sync now</button>' : '<button class="btn pri" type="button" id="g-conn">Connect</button>'}<button class="btn" type="button" id="g-off">Turn off</button></div></div>
-       <div class="row" style="padding:10px 0 0"><div><div class="ttl">Send quests too</div><div class="meta">Off sends only events; quests stay here.</div></div><button class="pill ${g.quests !== false ? 'on' : ''}" type="button" id="g-q" aria-pressed="${g.quests !== false}">${g.quests !== false ? 'On' : 'Off'}</button></div>
-       <div class="meta" style="margin-top:8px">Syncs while the app is open, covering 30 days back and 4 months ahead. Google signs the app out after about an hour, so tap Connect when it asks. Deleting an event on either side deletes it on both.</div>`
+       <div class="row" style="padding:10px 0 0"><div><div class="ttl">Send quests too</div><div class="meta">Main and side quests. Off sends only events and reminders.</div></div><button class="pill ${g.quests !== false ? 'on' : ''}" type="button" id="g-q" aria-pressed="${g.quests !== false}">${g.quests !== false ? 'On' : 'Off'}</button></div>
+       <div class="row" style="padding:10px 0 0"><div><div class="ttl">Send undated quests and reminders</div><div class="meta">Open ones with no day show as all-day items on today and move forward each day.</div></div><button class="pill ${g.undated !== false ? 'on' : ''}" type="button" id="g-u" aria-pressed="${g.undated !== false}">${g.undated !== false ? 'On' : 'Off'}</button></div>
+       <div class="meta" style="margin-top:8px">Syncs a few seconds after any change, and every 5 minutes, while the app is open, covering 30 days back and 4 months ahead. Google signs the app out after about an hour, so tap Connect when it asks. Deleting an event on either side deletes it on both.</div>`
     : `<div class="meta" style="margin:0 0 8px">Keep your Google Calendar and this app in step. Events you add in Google show up here, and your dated quests and events show up in Google. Uses your main calendar.</div>
        <div class="btns"><button class="btn pri" type="button" id="g-conn">Connect Google Calendar</button></div>`;
   const conn = $('g-conn');
@@ -1677,6 +1678,7 @@ function renderGcal() {
   };
   if ($('g-now')) $('g-now').onclick = () => gcalRun(true);
   if ($('g-off')) $('g-off').onclick = () => { state.gcal.on = false; forgetToken(); gMsg = ''; keep(); renderGcal(); toast('Google Calendar sync is off. Nothing was deleted'); };
+  if ($('g-u')) $('g-u').onclick = () => { state.gcal.undated = state.gcal.undated === false; keep(); renderGcal(); gcalSoon(500); };
   if ($('g-q')) $('g-q').onclick = () => { state.gcal.quests = state.gcal.quests === false; keep(); renderGcal(); gcalSoon(500); };
 }
 gcalSoon(2500);

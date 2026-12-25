@@ -5,7 +5,7 @@ import { plan, hashItem, toEvent, fromEvent } from '../js/gcal.js';
 const win = { from: '2026-12-01', to: '2027-04-01' };
 const item = (o = {}) => ({ id: 'a', title: 'Dentist', type: 'event', date: '2026-12-20', time: '09:00', region: 'self', ...o });
 const gev = (o = {}) => ({ id: 'g1', status: 'confirmed', updated: 'U1', summary: 'Dentist', start: { dateTime: '2026-12-20T09:00:00-05:00' }, end: { dateTime: '2026-12-20T10:00:00-05:00' }, ...o });
-const run = (items, map, events) => plan({ items, map, events, ...win });
+const run = (items, map, events, extra = {}) => plan({ items, map, events, ...win, today: '2026-12-25', undated: false, ...extra });
 
 test('new dated items are created in Google, undated and review ones are not', () => {
   const ops = run([item(), item({ id: 'b', date: null }), item({ id: 'c', type: 'review' })], {}, []);
@@ -83,4 +83,29 @@ test('event conversion round trip', () => {
 test('repeating quest gets an RRULE', () => {
   const body = toEvent(item({ repeat: { freq: 'week', every: 1, days: [1], end: '2027-01-31' } }), [], 'UTC');
   assert.match(body.recurrence[0], /^RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20270131T235959Z$/);
+});
+
+test('undated open side quests and reminders go to Google as all-day items on today', () => {
+  const side = item({ id: 's', type: 'side', date: null, time: null }), rem = item({ id: 'r', type: 'reminder', date: null, time: null });
+  const ops = run([side, rem, item({ id: 'd', type: 'side', date: null, done: true })], {}, [], { undated: true });
+  assert.deepEqual(ops.create.map(i => [i.id, i.date]), [['s', '2026-12-25'], ['r', '2026-12-25']]);
+  assert.equal(run([side], {}, [], { undated: false }).create.length, 0);
+});
+
+test('an undated item moves to the new today, and stays put once done', () => {
+  const side = item({ id: 's', type: 'side', date: null, time: null });
+  const m = { s: { g: 'g1', upd: 'U1', u: '2026-12-24', h: hashItem({ ...side, date: '2026-12-24' }) } };
+  const ev = gev({ start: { date: '2026-12-24' }, end: { date: '2026-12-25' } });
+  assert.equal(run([side], m, [ev], { undated: true }).update.length, 1);
+  const done = { ...side, done: true };
+  const ops = run([done], m, [ev], { undated: true });
+  assert.equal(ops.update[0].item.date, '2026-12-24');
+});
+
+test('an undated item deleted from Google is kept and stops being sent', () => {
+  const side = item({ id: 's', type: 'side', date: null, time: null });
+  const m = { s: { g: 'g1', upd: 'U1', u: '2026-12-25', h: hashItem({ ...side, date: '2026-12-25' }) } };
+  const ops = run([side], m, [gev({ status: 'cancelled' })], { undated: true });
+  assert.equal(ops.skip.length, 1); assert.equal(ops.dropLocal.length, 0);
+  assert.equal(run([{ ...side, noCal: true }], {}, [], { undated: true }).create.length, 0);
 });

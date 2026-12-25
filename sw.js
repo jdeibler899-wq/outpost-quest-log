@@ -1,6 +1,6 @@
 // Offline cache for the installed web app. Network first for the page so
 // updates show up, cache fallback when offline.
-const CACHE = 'outpost-v29';
+const CACHE = 'outpost-v30';
 const FILES = ['./', 'index.html', 'css/app.css', 'css/fx.css', 'css/field.css', 'js/fx.js', 'js/app.js', 'js/game.js', 'js/parser.js', 'js/dates.js', 'js/store.js', 'js/ics.js', 'js/gcal.js', 'js/gcal-auth.js', 'js/sync.js', 'js/undo.js', 'js/repeat.js', 'js/icons.js', 'js/places.js', 'js/notify.js', 'js/inbox.js', 'js/claude.js', 'js/type.js', 'css/inbox.css', 'css/layout.css', 'css/home.css', 'css/dash.css', 'js/links.js', 'js/firebase-config.js', 'js/vendor/firebase.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-180.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

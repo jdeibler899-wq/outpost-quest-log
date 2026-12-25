@@ -39,7 +39,11 @@ export const PAST_DAYS = 30;
 export const FUTURE_DAYS = 120;
 
 const isQuest = it => it.type === 'main' || it.type === 'side';
-const LABEL = { main: 'Main quest: ', side: 'Side quest: ' };
+// Quests are told apart by color in Google, with no words in the title:
+// main = Tomato (red), side = Blueberry (blue).
+const COLOR = { main: '11', side: '9' };
+// Bump when the way events look changes, so every linked event is refreshed once.
+export const FMT = 2;
 
 export function hashItem(it) {
   return JSON.stringify([it.title, it.type, it.date, it.time || '', it.notes || '', it.place || '', it.repeat ? '' : !!it.done, it.repeat || null]);
@@ -68,10 +72,11 @@ export function effective(it, today, m, undated = true) {
 export function toEvent(it, regions, tz) {
   const reg = regions.find(r => r.id === it.region);
   const body = {
-    summary: (LABEL[it.type] || '') + it.title + (it.done && !it.repeat && isQuest(it) ? ' ✓' : ''),
+    summary: it.title + (it.done && !it.repeat && isQuest(it) ? ' ✓' : ''),
     description: [reg ? reg.name : '', it.notes || ''].filter(Boolean).join('\n'),
     location: it.place || '',
     extendedProperties: { private: { outpostId: it.id } },
+    ...(COLOR[it.type] ? { colorId: COLOR[it.type] } : {}),
   };
   if (it.time) {
     const mins = it.dur || (it.type === 'event' ? 60 : 15);
@@ -92,7 +97,7 @@ export function toEvent(it, regions, tz) {
 
 // Only what changed since we last agreed (`h`), as a patch for an existing event.
 // `ev` is Google's copy when we have it: it knows how long the event is.
-export function toPatch(it, h, regions, tz, ev = null) {
+export function toPatch(it, h, regions, tz, ev = null, force = false) {
   let was = null;
   try { was = JSON.parse(h); } catch {}
   const f = ev && fromEvent(ev);
@@ -102,7 +107,8 @@ export function toPatch(it, h, regions, tz, ev = null) {
   const whole = p => ({ date: null, dateTime: null, timeZone: null, ...p });
   const [title, type, date, time, notes, place, , repeat] = was || [];
   const body = {};
-  if (!was || title !== it.title || type !== it.type || (isQuest(it) && was[6] !== (it.repeat ? '' : !!it.done))) body.summary = all.summary;
+  if (!was || force || title !== it.title || type !== it.type || (isQuest(it) && was[6] !== (it.repeat ? '' : !!it.done))) body.summary = all.summary;
+  if (!was || force || type !== it.type) body.colorId = COLOR[it.type] || null;
   if (!was || notes !== (it.notes || '')) body.description = all.description;
   if (!was || place !== (it.place || '')) body.location = all.location;
   if (!was || date !== it.date || time !== (it.time || '')) { body.start = whole(all.start); body.end = whole(all.end); }
@@ -160,11 +166,12 @@ export function plan({ items: all, map, events, from, to, today = from, pushQues
     const ev = byG.get(m.g);
     const inWin = it.date >= from && it.date <= to;
     const lChanged = hashItem(it) !== m.h;
+    const stale = m.v !== FMT;      // linked before the current look: refresh once
     if (!ev) {
       // Not in the list: could be deleted, or just not listed yet. Ask Google directly before acting.
       // A repeating event is only ever listed as its single days, so it always lands here.
-      if (it.repeat) { if (lChanged) ops.update.push({ item: it, g: m.g, h: m.h }); }
-      else if (inWin || lChanged) ops.verify.push({ item: it, g: m.g, h: m.h, upd: m.upd, lChanged });
+      if (it.repeat) { if (lChanged || stale) ops.update.push({ item: it, g: m.g, h: m.h, force: stale }); }
+      else if (inWin || lChanged) ops.verify.push({ item: it, g: m.g, h: m.h, upd: m.upd, lChanged, stale });
       continue;
     }
     if (ev.status === 'cancelled') {
@@ -174,7 +181,7 @@ export function plan({ items: all, map, events, from, to, today = from, pushQues
       continue;
     }
     const gChanged = ev.updated !== m.upd;
-    if (lChanged) ops.update.push({ item: it, g: m.g, h: m.h, ev });
+    if (lChanged || stale) ops.update.push({ item: it, g: m.g, h: m.h, ev, force: stale });
     else if (gChanged && !it.repeat) ops.pull.push({ item: it, ev });
   }
   // map entries whose item is gone: delete in Google
@@ -241,7 +248,7 @@ export async function sync(token, getState, { mkItem, today, tz = Intl.DateTimeF
   const curE = id => effective(cur(id), today, gcal().map[id], undated);
   const lastDay = it => it.repeat ? it.repeat.end || '9999-12-31' : it.date;
   // `sent` is the item as it was sent, so an edit made meanwhile still counts as new.
-  const link = (sent, ev) => { gcal().map[sent.id] = { g: ev.id, upd: ev.updated, h: hashItem(sent), d: lastDay(sent), ...(sent._float ? { u: sent.date } : {}) }; };
+  const link = (sent, ev) => { gcal().map[sent.id] = { g: ev.id, upd: ev.updated, h: hashItem(sent), d: lastDay(sent), v: FMT, ...(sent._float ? { u: sent.date } : {}) }; };
   const url = id => `${API}/${encodeURIComponent(id)}`;
 
   // Older links have no last day yet.
@@ -254,7 +261,7 @@ export async function sync(token, getState, { mkItem, today, tz = Intl.DateTimeF
   for (const v of ops.verify) {
     const r = await call(token, 'GET', url(v.g));
     if (r.gone || r.status === 'cancelled') (v.item._float ? ops.skip : v.lChanged ? ops.create : ops.dropLocal).push(v.item);
-    else if (v.lChanged) ops.update.push({ ...v, ev: r });
+    else if (v.lChanged || v.stale) ops.update.push({ ...v, ev: r, force: v.stale });
     else if (r.updated !== v.upd) ops.pull.push({ item: v.item, ev: r });
   }
   const create = async it => {
@@ -263,10 +270,10 @@ export async function sync(token, getState, { mkItem, today, tz = Intl.DateTimeF
   };
   for (const { id } of ops.skip) { const it = cur(id); if (it) it.noCal = true; delete gcal().map[id]; }
   for (const { id } of ops.create) { const it = curE(id); if (it?.date) await create(it); }
-  for (const { item, g, h, ev: known } of ops.update) {
+  for (const { item, g, h, ev: known, force } of ops.update) {
     const it = curE(item.id);
     if (!it?.date) continue;
-    const sent = structuredClone(it), body = toPatch(sent, h, regions, tz, known);
+    const sent = structuredClone(it), body = toPatch(sent, h, regions, tz, known, force);
     if (!Object.keys(body).length) { link(sent, { id: g, updated: gcal().map[it.id]?.upd ?? known?.updated }); continue; }
     try {
       const ev = await call(token, 'PATCH', url(g), body);

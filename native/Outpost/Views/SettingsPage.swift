@@ -52,18 +52,22 @@ struct SettingsPage: View {
                 }
             }
             Columns {
-                section("Accounts") {
-                    row(model.account.user?.email.nonEmpty ?? "Google", logo: "logo-google") {
-                        if model.account.user == nil {
-                            Button("Sign in with Google", action: signIn).disabled(signingIn).help("Keeps your quests the same here, on the website and on your other devices")
-                        } else {
-                            if model.account.expired { Button("Sign in again", action: signIn) }
-                            Button("Sign out") { model.signOut() }
+                // no Google row in a build that has no way to sign in
+                if AppConfig.googleClientID != nil {
+                    section("Accounts") {
+                        row(model.account.user?.email.nonEmpty ?? "Google", logo: "logo-google") {
+                            if model.account.user == nil {
+                                Button("Sign in with Google", action: signIn).disabled(signingIn).help("Keeps your quests the same here, on the website and on your other devices")
+                            } else {
+                                if model.account.expired { Button("Sign in again", action: signIn) }
+                                Button("Sign out") { model.signOut() }
+                            }
                         }
+                        if let problem = model.syncProblem { Text(problem).foregroundStyle(theme.main).padding(.bottom, 12) }
                     }
-                    if let problem = model.syncProblem { Text(problem).foregroundStyle(theme.main).padding(.bottom, 12) }
                 }
                 section("Your data") {
+                    if AppConfig.googleClientID == nil, let problem = model.syncProblem { Text(problem).foregroundStyle(theme.main).padding(.bottom, 12) }
                     row("Backup") {
                         Button("Save backup") { if let b = model.backup() { export = BackupFile(name: b.name, text: b.json); exporting = true } }
                         Button("Restore backup") { importing = true }
@@ -82,7 +86,7 @@ struct SettingsPage: View {
         .alert("Delete everything?", isPresented: $askDelete) {
             Button("Delete everything", role: .destructive) { model.deleteEverything() }
             Button("Cancel", role: .cancel) {}
-        } message: { Text(model.account.user == nil ? "This deletes every quest, habit and score on this device." : "This deletes every quest, habit and score on all your synced devices.") }
+        } message: { Text(model.account.user == nil && AppConfig.iCloudContainer == nil ? "This deletes every quest, habit and score on this device." : "This deletes every quest, habit and score on all your synced devices.") }
         .alert("That file isn’t an Outpost backup", isPresented: $badFile) { Button("OK", role: .cancel) {} }
     }
 

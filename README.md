@@ -1,36 +1,30 @@
-# Outpost quest log: web app v0.16
+# Outpost quest log: web app v0.17
 
-A retro terminal life organizer that runs your to-dos, reminders and calendar
-as a game. This is build step 1 of 3: web app now, then a native iPhone app
-that reuses these rules, then the Apple Watch.
+A quest log for daily life: to-dos, reminders and calendar events in one list,
+with habits and a light game on top. A native iPhone app and an Apple Watch app
+are planned to reuse the same rules.
 
-No API, no account and no server. Everything runs on your device.
+It works without an account or a server. Sign in to sync between devices.
 
-## What's in this version
+## Pages
 
-| Screen | What works |
+| Page | What it does |
 |---|---|
-| **STAT** (Today) | Happiness and threat meters, level and XP bar, scrip, today's main quests with check-off, overdue quests, the daily bonus quest, other items due today, side quests, and perks (habits) with 21-day progress |
-| **ADD** (Quick capture) | Type or dictate a run-on list. The on-device sorter splits it into items and picks the type, date, time and region. Guesses get a flag; anything it can't place goes to "Needs review". You can also add an item by hand |
-| **CAL** | Week and month views with item dots, an agenda for the chosen day, the day-end line, `.ics` export (Google and Apple Calendar can both subscribe to or import it) and `.ics` import |
-| **DATA** (Weekly report) | Happiness by day, main quests done, XP earned, threat, how each region did, a written week note, and "Plan next week", which copies your week plus a planning request to paste into a Claude chat |
-| **SET** | Five terminal colors (classic green, amber, ice blue, paper white, magenta), scanlines, glow (off/low/high), haptics, sound, the time the day ends (default 4 AM), region names, backup and restore, a sample week, and reset |
+| **Today** | One list in time order: late, today (the next quest is the large row), habits, email, and quests with no date. Click a quest to edit it in place. The add box sorts what you type or say; separate several quests with commas or lines |
+| **Calendar** | Day, 3 days, Week and Month. Blocks sit at their hour; click an empty spot to add a quest there. Late and undated quests sit beside the grid |
+| **Progress** | Happiness, level, threat, scrip and the bonus quest, the habit builder, repeating quests, and "Copy week for Claude" |
+| **Settings** | Twelve color themes, alerts, the time the day ends, sound, vibration, area names, accounts, backup |
 
-## Phone and desktop layouts
+- The page, calendar view, day and "Show finished" are in the address, for example `#calendar?view=week&day=2026-12-26`. The old `#stat`, `#add`, `#cal`, `#data` and `#setup` links still work.
+- Main quests are red and side quests are blue everywhere, as in Google Calendar.
+- Right-click or long-press a quest to move, duplicate, change or delete it. Swipe right on a phone to finish it.
+- Keys: 1 to 4 switch pages, N or / starts a quest, Ctrl/Cmd+Z undoes.
 
-- **Phone (under 960px wide):** one column with tabs along the bottom, like the mockups.
-- **Desktop:** a sidebar on the left and multi-column screens. Today shows meters and perks, main quests and side quests side by side. The calendar becomes a full week board or month grid with item titles in each day. Capture shows the input and the sorted results next to each other.
-- **Desktop keys:** 1 to 5 switch screens, N jumps to quick capture, Ctrl+Enter (Cmd+Enter on Mac) sorts.
+## Design rules
 
-## Look and feel
-
-- Boot-up sequence once per session (tap to skip), CRT vignette, optional scanlines with a rolling band and flicker.
-- Radio ticker across the top with live news from your quest log mixed with wasteland flavor.
-- Screen changes glitch in and items slide up one by one. Meters are segmented and count up or down.
-- Checking off a quest bursts sparks and floats your XP. Level ups, perks and raids get a full-screen banner.
-- Rank titles by level: Drifter, Scavenger, Tinkerer, Settler, Ranger, Pathfinder, Warden, Outpost Chief, Wasteland Legend.
-- Desktop sidebar radar with a blip for each open quest.
-- Synthesized sounds (no audio files) when Sound is on. All motion turns off with the system's reduce-motion setting.
+- `css/themes.css` holds only color variables, one block per theme, with body text at 4.5:1 contrast or better. `css/app.css` holds the layout and never names a color.
+- One filled button per page, one label per field, extra explanations in tooltips, no all caps, no colored edges, no glows.
+- Quest type is the only thing color stands for.
 
 ## Sync across devices (Firebase, free plan)
 
@@ -47,8 +41,8 @@ One-time setup (about 5 minutes, free Spark plan, no card needed):
 2. **Build → Authentication → Get started → Sign-in method → Google → Enable → Save.**
 3. **Authentication → Settings → Authorized domains → Add domain:** `jdeibler899-wq.github.io`.
 4. **Build → Firestore Database → Create database**, production mode, any US location. Then the **Rules** tab: paste the contents of `firestore.rules` and **Publish**.
-5. **Project settings (gear) → Your apps → Web (`</>`)**, nickname `Outpost web`, no Hosting. Copy the `firebaseConfig` block it shows into `js/firebase-config.js` (or paste it in the app under SET → Sync across devices).
-6. Open the app, SET → **Sign in with Google**. Do the same on each device.
+5. **Project settings (gear) → Your apps → Web (`</>`)**, nickname `Outpost web`, no Hosting. Copy the `firebaseConfig` block it shows into `js/firebase-config.js` (or paste it in the app under Settings, Accounts).
+6. Open the app, Settings → **Sign in with Google**. Do the same on each device.
 
 The config is not a secret; the sign-in and rules protect the data.
 
@@ -57,7 +51,7 @@ no outside scripts). Rebuild it with `npm install && npm run build:firebase`.
 
 ## Claude access (read and update from Claude)
 
-Settings → Claude access → Turn on. The app makes a long random key and keeps a
+Settings → Turn on Claude access. The app makes a long random key and keeps a
 private copy of the quest log at `bridge/{key}` in Firestore (rules in
 `firestore.rules`). Paste the copied key line to Claude once.
 
@@ -112,14 +106,18 @@ Pages. Then open the address on the phone:
 - iPhone (Safari): Share → Add to Home Screen.
 - Android (Chrome): menu → Install app.
 
-Data is saved in that browser. Use SET → Back up to move it.
+Data is saved in that browser. Use Settings → Download backup to move it.
 
 ## Files
 
 ```
-index.html             the five screens
-css/app.css            look and the five color themes
-js/app.js              screens, buttons, voice, import/export
+index.html             the four pages
+css/app.css            layout and components
+css/themes.css         color themes
+js/app.js              pages, editor, settings, import/export
+js/planner.js          calendar views and where blocks sit
+js/logos.js            brand logos and line icons
+js/feel.js             sound, vibration, rank names
 js/game.js             scoring and day-end rules (reused by iPhone/Watch later)
 js/parser.js           on-device quick-capture sorter
 js/dates.js            local date helpers and the 4 AM day
@@ -139,6 +137,15 @@ tests/rules.test.js    tests
 2. Optional "sort with Claude" button using your own API key, only when you press it.
 3. Native iPhone app with Apple Calendar and Reminders sync.
 4. Apple Watch: today's main quests, voice capture, happiness number.
+
+## v0.17: one list, a day planner and a page for progress
+- Today, Calendar, Progress and Settings replace the five old screens. Quick capture is now the add box on Today.
+- The calendar gained Day and 3 days, an hour grid, and adding by clicking a time.
+- Habits can be ticked for earlier days of the week.
+- Regions are called areas and start with plain names. Names you changed are kept.
+- Removed: summary tiles, region bars, the ticker, radar, start-up screen, scanlines, glow, row icons and the sample week.
+
+The notes below describe older versions; some of what they mention is gone.
 
 ## v0.16: fixes from the December 2026 review
 - **Sync.** Points follow the log, so opening an old copy on another device can't roll them back or un-finish a quest. A new device takes your synced settings. Sync retries by itself after opening offline.

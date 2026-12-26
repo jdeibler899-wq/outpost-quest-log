@@ -50,10 +50,10 @@ export function parseLinks(text) {
 }
 export const linksText = links => (links || []).map(l => `${l.label} | ${l.url}`).join('\n');
 
-// Buttons for a row. Plain anchors, so they never trigger the row's edit.
+// Links for a row. Plain anchors, so they never open the row.
 export function linkButtons(links) {
   if (!links?.length) return '';
-  return `<div class="qlinks">${links.map(l => `<a class="qlink k-${esc(labelFor(l.url).toLowerCase())}" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer" title="${esc(l.url)}">${esc(l.label)}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg></a>`).join('')}</div>`;
+  return links.map(l => `<a class="ext" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer" title="${esc(l.url)}">${esc(l.label)}</a>`).join('');
 }
 
 // ---------- files ----------

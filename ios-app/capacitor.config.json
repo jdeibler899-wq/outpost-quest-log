@@ -1,0 +1,6 @@
+{
+  "appId": "com.justin.outpost",
+  "appName": "Outpost",
+  "webDir": "www",
+  "ios": { "contentInset": "always", "backgroundColor": "#F2F0E9" }
+}

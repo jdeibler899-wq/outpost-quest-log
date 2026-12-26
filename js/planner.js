@@ -17,8 +17,7 @@ export function viewDays(view, day) {
     for (let k = weekStart(dayKey(new Date(d.getFullYear(), d.getMonth(), 1))); k <= last || out.length % 7; k = addDays(k, 1)) out.push(k);
     return out;
   }
-  const from = view === 'week' ? weekStart(day) : day;
-  return Array.from({ length: SPAN[view] }, (_, i) => addDays(from, i));
+  return Array.from({ length: SPAN[view] }, (_, i) => addDays(day, i));
 }
 
 export function step(view, day, dir) {

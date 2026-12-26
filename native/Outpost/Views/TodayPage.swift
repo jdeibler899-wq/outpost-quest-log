@@ -10,7 +10,8 @@ struct TodayPage: View {
     var body: some View {
         let today = model.today
         VStack(alignment: .leading, spacing: wide ? 32 : 24) {
-            AddBox()
+            // on a phone a quest is added in its own window
+            if wide { AddBox() } else { AddButton() }
             if !today.late.isEmpty { section("Late", today.late, cap: 5) }
             if !today.review.isEmpty { section("Needs a type", today.review, cap: 3) }
             VStack(alignment: .leading, spacing: 0) {
@@ -128,21 +129,17 @@ struct AddBox: View {
         let day = WhenBox(name: "Day", kind: .day, value: fix(item, "date", item.date), start: model.today.day, height: 40)
         let time = WhenBox(name: "Time", kind: .time, value: fix(item, "time", item.time), height: 40)
         let note = Text(item.note).foregroundStyle(theme.ink)
+        let alert = Select(name: "Alert", options: AlertChoices.options(model.settings, item.alert), value: fix(item, "alert", item.alert), height: 40)
+            .help("Alert")
+            .onChange(of: item.alert) { _, new in Task { _ = await model.alertPicked(new, timed: item.time != nil) } }
         let more = Button("More options") { model.newQuest(from: text, fixes); clear() }.buttonStyle(.soft)
-        if wide {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    title.frame(maxWidth: .infinity, alignment: .leading)
-                    type.frame(width: 140); area.frame(width: 124); day.frame(width: 164); time.frame(width: 136)
-                    if only, item.note.isEmpty { more }
-                }
-                if !item.note.isEmpty { HStack(spacing: 8) { note; if only { more } } }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                title.frame(maxWidth: .infinity, alignment: .leading)
+                type.frame(width: 140); area.frame(width: 124); day.frame(width: 164); time.frame(width: 136)
             }
-        } else {
-            VStack(alignment: .leading, spacing: 8) {
-                title
-                HStack(spacing: 8) { type; area }
-                HStack(spacing: 8) { day; time }
+            HStack(spacing: 8) {
+                alert.frame(width: 200)
                 if !item.note.isEmpty { note }
                 if only { more }
             }

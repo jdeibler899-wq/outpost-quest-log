@@ -9,6 +9,7 @@ export const LOGOS = {
 };
 export const ICON = {
   chevron: line('M9 6l6 6-6 6'),
+  close: line('M6 6l12 12M18 6L6 18'),
   check: line('M5 12.5l4.5 4.5L19 7.5'),
   repeat: line('M17 3l3 3-3 3M20 6H7a3 3 0 0 0-3 3v2M7 21l-3-3 3-3M4 18h13a3 3 0 0 0 3-3v-2'),
   clip: line('M20 11.5l-8.2 8.2a5 5 0 0 1-7-7L13.5 4a3.4 3.4 0 0 1 4.8 4.8l-8.6 8.6a1.8 1.8 0 0 1-2.5-2.5l7.7-7.7'),

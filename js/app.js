@@ -1,12 +1,14 @@
 import { dayKey, addDays, fromKey, weekStart, fmtDay, fmtTime, fmtHour, dowName, pad } from './dates.js';
 import { sortInput, parseChunk } from './parser.js';
-import { RULES, TYPES, newState, levelInfo, missCost, complete, habitCheck, fortify, rollover, weekReport, weekSummaryText, today, isOverdue, pickBonus, DEFAULT_REGIONS, areaName, itemsOn, reschedule } from './game.js';
+import { RULES, TYPES, newState, levelInfo, missCost, complete, habitCheck, fortify, rollover, weekReport, weekSummaryText, today, isOverdue, pickBonus, DEFAULT_REGIONS, areaName, itemsOn, reschedule, comingUp } from './game.js';
 import { VIEWS, viewDays, viewTitle, step, hourRange, lanes, toMin, longDay } from './planner.js';
 import { mapsUrl, attachPlaceBox } from './places.js';
 import * as notify from './notify.js';
 import { smoothTyping } from './type.js';
 import { describe as repeatText, track, grid, cleanRule, occursOn } from './repeat.js';
 import { undoStep } from './undo.js';
+import { RECORDS } from './sync.js';
+import * as lists from './lists.js';
 import { loadLocal, save, adopt, connectRemote, refreshRemote, remoteName, syncUser, signIn, signOutSync, firebaseConfig, setFirebaseConfig, syncError, firebaseHandle, signInResult } from './store.js';
 import { mountInbox, inboxKeyFromHash } from './inbox.js';
 import { mountClaude, newKey } from './claude.js';
@@ -31,7 +33,7 @@ function migrate(s) {
   s.settings.notify ||= { on: false, lead: 10 };
   s.stats = { ...base.stats, ...s.stats };
   s.gcal ||= { map: {} }; s.gcal.map ||= {};
-  s.items ||= []; s.habits ||= []; s.history ||= {}; s.log ||= [];
+  s.items ||= []; s.habits ||= []; s.lists ||= []; s.listItems ||= []; s.history ||= {}; s.log ||= [];
   return s;
 }
 
@@ -116,7 +118,7 @@ const rewardText = r => 'Finished. ' + ([r.xp && `${r.xp} XP`, r.scrip && `${r.s
 // ---------- pages and links ----------
 // The page, the calendar view and day, and "Show finished" live in the address,
 // so a view survives a refresh and can be shared: #calendar?view=week&day=2026-12-26
-const TABS = ['today', 'calendar', 'progress', 'settings'];
+const TABS = ['today', 'upcoming', 'calendar', 'lists', 'progress', 'settings'];
 const OLD_TABS = { stat: 'today', add: 'today', cal: 'calendar', data: 'progress', setup: 'settings' };
 const VIEW_KEY = 'outpost-cal-view';
 const readView = () => { try { return localStorage.getItem(VIEW_KEY); } catch { return null; } };
@@ -126,6 +128,7 @@ function readHash() {
   const q = new URLSearchParams(query || '');
   ui.tab = TABS.includes(name) ? name : OLD_TABS[name] || 'today';
   ui.finished = ui.tab === 'today' && q.get('finished') === '1';
+  ui.list = ui.tab === 'lists' ? q.get('list') : null;
   if (ui.tab !== 'calendar') return;
   const known = v => VIEWS.some(([id]) => id === v);
   ui.view = [q.get('view'), readView()].find(known) || 'day';
@@ -161,7 +164,7 @@ function render() {
   notify.schedule(state, itemsOn, fmtTime);
   setSound(s.sound);
   bridge?.refresh();
-  ({ today: renderToday, calendar: renderCalendar, progress: renderProgress, settings: renderSettings })[ui.tab]();
+  ({ today: renderToday, upcoming: renderUpcoming, calendar: renderCalendar, lists: renderLists, progress: renderProgress, settings: renderSettings })[ui.tab]();
 }
 
 // ---------- quest rows ----------
@@ -172,7 +175,7 @@ function row(it, { time = '', next = '', move = null } = {}) {
   const area = regionName(it.region);
   return `<div class="row t-${esc(it.type)} ${it.done ? 'done' : ''} ${next ? 'next' : ''}" data-id="${esc(it.id)}"${it.occ ? ` data-occ="${it.occ}"` : ''}>
     <span class="r-time">${esc(time)}</span>
-    ${it.type === 'review' ? '<span></span>' : `<button class="chk" type="button" data-act="done" aria-pressed="${!!it.done}" aria-label="Finished: ${esc(it.title)}">${ICON.check}</button>`}
+    ${it.type === 'review' || it.occ > tday() ? '<span></span>' : `<button class="chk" type="button" data-act="done" aria-pressed="${!!it.done}" aria-label="Finished: ${esc(it.title)}">${ICON.check}</button>`}
     <span class="r-main"><button class="op" type="button" data-act="edit">${esc(it.title)}</button>${next ? `<span class="r-next">${esc(next)}</span>` : ''}${it.repeat ? `<span class="r-ic" title="${esc(repeatText(it.repeat, it.date) + (t.streak > 1 ? `, ${t.streak} in a row` : ''))}">${ICON.repeat}</span>` : ''}${it.files?.length ? `<span class="r-ic" title="${plural(it.files.length, 'file')} attached">${ICON.clip}</span>` : ''}${placeLink(it.place, it.geo)}${linkButtons(it.links)}</span>
     ${move ? `<button class="btn move" type="button" data-act="move" data-day="${move}">Move to ${move === tday() ? 'today' : 'tomorrow'}</button>` : ''}
     <span class="r-type">${ui.bonusId === it.id ? 'Bonus quest' : it.type === 'review' ? '' : esc(TYPES[it.type])}</span><span class="r-area">${esc(area)}</span>${ICON.chevron}</div>`;
@@ -244,6 +247,71 @@ function renderToday() {
   inbox.refresh();
 }
 
+// ---------- Upcoming ----------
+function renderUpcoming() {
+  $('title').textContent = 'Upcoming';
+  const t = tday(), days = comingUp(state, t);
+  const name = k => k === addDays(t, 1) ? 'Tomorrow' : longDay(k);
+  const all = ui.more.has('upcoming') || days.length <= 11;
+  const html = (all ? days : days.slice(0, 10)).map(d => section(name(d.day), rows(d.items.map(i => row(i, { time: i.time ? fmtTime(i.time) : 'Any time' })).join('')))).join('')
+    + (days.length > 11 ? `<button type="button" class="btn more" data-act="more" data-key="upcoming">Show ${all ? 'less' : 'more'}</button>` : '');
+  $('coming').innerHTML = html || '<p class="empty">Nothing coming up</p>';
+}
+
+// ---------- Lists ----------
+const listHash = id => `#lists?list=${id}`;
+const currentList = () => {
+  const all = lists.listsInOrder(state);
+  return all.find(l => l.id === ui.list) || all.find(l => l.id === readList()) || all[0] || null;
+};
+const LIST_KEY = 'outpost-list';
+const readList = () => { try { return localStorage.getItem(LIST_KEY); } catch { return null; } };
+
+function renderLists() {
+  $('title').textContent = 'Lists';
+  const all = lists.listsInOrder(state), list = currentList();
+  if (list) try { localStorage.setItem(LIST_KEY, list.id); } catch {}
+  $('list-bar').classList.toggle('hide', !list);
+  $('list-add').classList.toggle('hide', !list);
+  $('list-first').classList.toggle('hide', !!list);
+  $('list-tabs').innerHTML = all.map(l => `<a href="${listHash(l.id)}"${l.id === list?.id ? ' aria-current="true"' : ''}>${esc(l.name)}</a>`).join('');
+  if (!list) { $('list-body').innerHTML = ''; return; }
+  const items = lists.entries(state, list.id), checked = items.filter(i => i.done).length;
+  const line = i => `<div class="li ${i.done ? 'done' : ''}" data-entry="${esc(i.id)}"><label><input type="checkbox" ${i.done ? 'checked' : ''}><span class="box">${ICON.check}</span><span class="li-t">${esc(i.text)}</span></label><button type="button" class="btn icon plain" data-act="entry-del" aria-label="Delete ${esc(i.text)}" title="Delete">${ICON.close}</button></div>`;
+  const open = items.length - checked;
+  $('list-body').innerHTML = (items.length ? rows(items.map(line).join('')) : '<p class="empty">Nothing on this list</p>') +
+    `<div class="btns list-acts">
+      ${open ? `${navigator.share ? '<button type="button" class="btn" data-act="list-share" title="Send to Notes, Messages and other apps">Share list</button>' : ''}<button type="button" class="btn" data-act="list-copy" title="One item per line, to paste into Reminders or Notes">Copy list</button>` : ''}
+      ${checked ? '<button type="button" class="btn" data-act="list-clear">Clear checked</button>' : ''}
+      <button type="button" class="btn" data-act="list-rename">Rename list</button>
+      <button type="button" class="btn danger" data-act="list-delete">Delete list</button></div>`;
+}
+function listSheet(list) {
+  openSheet(`<h2>${list ? 'Rename list' : 'New list'}</h2>
+    <label class="f"><span>Name</span><input type="text" name="name" required maxlength="40" autocomplete="off" value="${esc(list?.name || '')}"></label>
+    <div class="btns"><button class="btn pri" value="save">${list ? 'Rename list' : 'Create list'}</button><button class="btn" value="cancel" formnovalidate>Cancel</button></div>`,
+  (v, d) => (list ? renameTo(list.id, d.name) : createList(d.name)));
+}
+function renameTo(id, name) { if (lists.renameList(state, id, name)) commit('List renamed'); }
+function createList(name) {
+  const l = lists.addList(state, name);
+  if (!l) return;
+  commit(null);
+  location.hash = listHash(l.id);
+}
+$('list-new').onclick = () => listSheet(null);
+$('list-first').onsubmit = e => { e.preventDefault(); createList($('list-name').value); $('list-name').value = ''; };
+$('list-add').onsubmit = e => {
+  e.preventDefault();
+  const list = currentList(), box = $('list-text');
+  if (list && lists.addEntries(state, list.id, box.value)) { box.value = ''; commit(null); }
+  box.focus();
+};
+$('list-body').addEventListener('change', e => {
+  const id = e.target.closest('[data-entry]')?.dataset.entry;
+  if (id && lists.toggleEntry(state, id)) { blip(e.target.checked); commit(null); }
+});
+
 // ---------- Calendar ----------
 const TYPE_ORDER = { main: 0, side: 1, event: 2, reminder: 3 };
 const tip = i => esc([i.title, TYPES[i.type], i.time && fmtTime(i.time), regionName(i.region)].filter(Boolean).join(', '));
@@ -295,6 +363,8 @@ $('cal-prev').onclick = () => { location.hash = calHash(ui.view, step(ui.view, u
 $('cal-next').onclick = () => { location.hash = calHash(ui.view, step(ui.view, ui.day, 1)); };
 $('cal-today').onclick = () => { location.hash = calHash(ui.view, tday()); };
 $('cal-add').onclick = () => newQuest({ date: ui.view === 'day' ? ui.day : tday() });
+$('today-add').onclick = () => newQuest();
+$('up-add').onclick = () => newQuest({ date: addDays(tday(), 1) });
 
 // ---------- Progress ----------
 // One row per habit or repeating quest: this week's seven days as squares.
@@ -483,6 +553,7 @@ function drawPreview() {
       <select data-k="region" aria-label="Area">${areaOptions(p.region)}</select>
       <input type="date" data-k="date" aria-label="Day" value="${esc(p.date || '')}">
       <input type="time" data-k="time" aria-label="Time" value="${esc(p.time || '')}">
+      <select data-k="alert" aria-label="Alert" title="Alerts arrive while Outpost is open">${alertOptions(p.alert)}</select>
       ${p.repeat ? `<span>${esc(repeatText(p.repeat, p.date))}</span>` : ''}${p.place ? `<span>At ${esc(p.place)}</span>` : ''}
       ${items.length === 1 ? '<button type="button" class="btn" data-act="qa-more">More options</button>' : ''}</div>`).join('');
 }
@@ -499,7 +570,9 @@ $('qa').addEventListener('paste', e => {
 $('qa-preview').addEventListener('change', e => {
   const k = e.target.dataset.k; if (!k) return;
   const fix = qaFix[+e.target.closest('.pv').dataset.i];
-  fix[k] = e.target.value || null;
+  const v = e.target.value;
+  fix[k] = k === 'alert' ? (v === '' ? null : v === 'none' ? v : +v) : v || null;
+  if (k === 'alert') alertPicked(v, qaItems()[+e.target.closest('.pv').dataset.i]?.time).then(err => { if (err) toast(err); drawPreview(); });
   if (k === 'date' && !fix.date) fix.repeat = null;
 });
 function clearAdd() { $('qa').value = ''; qaFix = []; drawPreview(); }
@@ -615,9 +688,26 @@ function openEditor(it, { occ = null, isNew = false, dialog = isNew || ui.tab !=
 }
 const newQuest = (seed = {}, onSave) => openEditor({ title: '', type: 'main', region: state.settings.regions[0].id, date: tday(), time: '', ...seed }, { isNew: true, onSave });
 
-function editorHtml(it, { isNew, dialog, history, occ }) {
+// The alert menu for one quest. '' follows the setting, which may be off.
+function alertOptions(cur) {
   const n = state.settings.notify || {};
-  const extra = it.place || it.notes || it.links?.length || it.files?.length || it.alert != null;
+  const usual = notify.LEADS.find(l => l[0] === +(n.lead ?? 10))?.[1].toLowerCase();
+  const first = n.on ? [['', `Usual, ${usual}`], ['none', 'No alert']] : [[cur === 'none' ? 'none' : '', 'No alert']];
+  return options([...first, ...notify.LEADS], cur);
+}
+// Picking a time for one quest turns alerts on, so the choice isn't silently ignored.
+// Returns what stands in the way of the alert, if anything.
+async function alertPicked(value, time) {
+  if (value === '' || value === 'none') return '';
+  if (await notify.ask() !== 'granted') {
+    return notify.isiPhone() && !notify.standalone() ? 'To get alerts, add Outpost to your Home Screen' : notify.supported() ? 'Alerts are blocked in your browser settings' : 'This browser can’t show alerts';
+  }
+  if (!state.settings.notify.on) { state.settings.notify.on = true; keep(); }
+  return time ? '' : 'Add a time to get the alert';
+}
+
+function editorHtml(it, { isNew, dialog, history, occ }) {
+  const extra = it.place || it.notes || it.links?.length || it.files?.length;
   const finished = it.repeat ? !!it.hits?.[occ] : it.done;
   const f = (label, control, cls = '') => `<label class="f ${cls}"><span>${label}</span>${control}</label>`;
   return `<h2 class="${dialog ? '' : 'vh'}">${isNew ? 'Add quest' : 'Edit quest'}</h2>
@@ -628,12 +718,13 @@ function editorHtml(it, { isNew, dialog, history, occ }) {
       ${f(`<span id="e-date-l">${it.repeat ? 'Starts' : 'Day'}</span>`, `<input type="date" id="e-date" value="${esc(it.date || '')}">`)}
       ${f('Time', `<input type="time" id="e-time" value="${esc(it.time || '')}">`)}
       ${f('Repeat', `<select id="e-rep">${options(REPEATS, presetOf(it.repeat))}</select>`)}
+      ${f('<span title="Alerts arrive while Outpost is open">Alert</span>', `<select id="e-alert">${alertOptions(it.alert)}</select>`)}
     </div>
+    <p class="err hide" id="e-alert-err"></p>
     ${repeatBox(it)}
     <details ${extra ? 'open' : ''}><summary>More options</summary>
       <div class="fields">
         ${f('Place', `<input type="text" id="e-place" autocomplete="off" placeholder="Name or Apple Maps link" value="${esc(it.place || '')}">`)}
-        ${f('Alert', `<select id="e-alert">${options([['', n.on ? `Usual, ${notify.LEADS.find(l => l[0] === +(n.lead ?? 10))?.[1].toLowerCase()}` : 'Usual, off'], ['none', 'No alert'], ...notify.LEADS], it.alert)}</select>`)}
         ${f('Notes', `<textarea id="e-notes" rows="3">${esc(it.notes || '')}</textarea>`, 'wide')}
         ${f('Links, one per line', `<textarea id="e-links" rows="2" placeholder="https://">${esc(linksText(it.links))}</textarea>`, 'wide')}
       </div>
@@ -680,6 +771,13 @@ function wireEditor(it) {
   };
   drawFiles();
   wireRepeat();
+  // a toast would sit behind the dialog, so the problem shows in the form
+  const checkAlert = async () => {
+    const err = await alertPicked($('e-alert').value, $('e-time').value), box = $('e-alert-err');
+    if (box) { box.textContent = err; box.classList.toggle('hide', !err); }
+  };
+  $('e-alert').addEventListener('change', checkAlert);
+  $('e-time').addEventListener('change', () => { if (!$('e-alert-err').classList.contains('hide')) checkAlert(); });
   attachPlaceBox($('e-place'), ({ geo }) => { if (geo !== undefined) ed.geo = geo; else if (!$('e-place').value.trim()) ed.geo = null; });
   fillFromTitle(ed.isNew);
 }
@@ -817,6 +915,12 @@ document.addEventListener('click', e => {
       break;
     }
     case 'qa-more': newQuest(qaItems()[0], clearAdd); break;
+    case 'entry-del': lists.removeEntry(state, btn.closest('[data-entry]').dataset.entry); commit('Item deleted'); break;
+    case 'list-share': { const l = currentList(); navigator.share({ title: l.name, text: lists.openText(state, l.id) }).catch(e => { if (e.name !== 'AbortError') copyText(lists.openText(state, l.id), 'List copied'); }); break; }
+    case 'list-copy': copyText(lists.openText(state, currentList().id), 'List copied'); break;
+    case 'list-clear': lists.clearChecked(state, currentList().id); commit('Checked items cleared'); break;
+    case 'list-rename': listSheet(currentList()); break;
+    case 'list-delete': { const l = currentList(); lists.deleteList(state, l.id); commit(`Deleted ${l.name}`); break; }
     case 'habit': {
       if (!habit) return;
       const had = habit.days.includes(btn.dataset.day);
@@ -859,7 +963,7 @@ document.addEventListener('click', e => {
   document.addEventListener('pointercancel', reset);
 }
 
-// Keys: 1 to 4 switch pages, N or / starts a new quest, Ctrl/Cmd+Z undoes,
+// Keys: 1 to 6 switch pages, N or / starts a new quest, Ctrl/Cmd+Z undoes,
 // Ctrl+Alt (or Option+Command) with the arrows steps through the pages.
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && menu) { e.preventDefault(); closeMenu(); return; }
@@ -872,7 +976,7 @@ document.addEventListener('keydown', e => {
     return;
   }
   if (mod || e.altKey || typing) return;
-  if ('1234'.includes(e.key)) location.hash = TABS[+e.key - 1];
+  if ('123456'.includes(e.key)) location.hash = TABS[+e.key - 1];
   if (e.key === '/' || e.key.toLowerCase() === 'n') { e.preventDefault(); location.hash = 'today'; setTimeout(() => $('qa').focus(), 50); }
 });
 
@@ -961,7 +1065,7 @@ $('imp').onchange = async e => {
       // The backup replaces everything, on every synced device.
       const t = Date.now();
       s.resetAt = t; s.deleted = { ...state.deleted };
-      for (const r of [...s.items, ...s.habits]) { r.updated = t; delete s.deleted[r.id]; }
+      for (const r of RECORDS.flatMap(k => s[k])) { r.updated = t; delete s.deleted[r.id]; }
       // Calendar links only for what's in the backup: nothing gets deleted in Google.
       const ids = new Set(s.items.map(i => i.id));
       s.gcal = { ...state.gcal, map: Object.fromEntries(Object.entries(state.gcal?.map || {}).filter(([id]) => ids.has(id))) };
@@ -969,7 +1073,7 @@ $('imp').onchange = async e => {
     });
   } catch { toast('That file isn’t an Outpost backup'); }
 };
-$('reset').onclick = () => confirmSheet('Delete everything?', 'This deletes every quest, habit and score on all your synced devices.', 'Delete everything', () => {
+$('reset').onclick = () => confirmSheet('Delete everything?', 'This deletes every quest, habit, list and score on all your synced devices.', 'Delete everything', () => {
   const { settings, deleted } = state; state = Object.assign(newState(), { settings, gcal: { map: {} }, deleted, resetAt: Date.now() }); commit('Everything deleted');
 });
 // ---------- voice capture ----------

@@ -2,7 +2,7 @@ import Observation
 import SwiftUI
 
 enum Page: String, Hashable, CaseIterable {
-    case today, calendar, progress, settings
+    case today, upcoming, calendar, lists, progress, settings
     var name: String { rawValue.capitalized }
 }
 
@@ -43,6 +43,8 @@ final class AppModel {
     var page = Page.today { didSet { if page != .today { inline = nil } } }
     var calendarDay = ""
     var addFocus = 0
+    /// The list on screen.
+    var listID = UserDefaults.standard.string(forKey: "list") { didSet { UserDefaults.standard.set(listID, forKey: "list") } }
 
     let account = GoogleAccount()
     @ObservationIgnored let alerts = Alerts()
@@ -139,6 +141,8 @@ final class AppModel {
     func menu(_ id: String, _ occ: String?) -> QuestMenu? { ask("menuFor", id, occ) }
     func preview(_ text: String, _ fixes: [[String: String?]]) -> [Preview] { ask("preview", text, fixes) ?? [] }
     func suggest(_ title: String) -> Suggestion? { ask("suggest", title) }
+    func upcoming() -> [UpcomingDay] { _ = revision; return ask("upcomingView") ?? [] }
+    func lists() -> ListsData { _ = revision; return ask("listsView", listID) ?? ListsData() }
     var weekForClaude: String { ask("weekForClaude") ?? "" }
 
     // MARK: quests
@@ -191,6 +195,27 @@ final class AppModel {
         if place == "today" { page = .today } else { calendarDay = place; page = .calendar }
     }
 
+    // MARK: lists
+
+    func addList(_ name: String) {
+        let before = lists().lists.map(\.id)
+        change("addList", name)
+        if let new = lists().lists.first(where: { !before.contains($0.id) }) { listID = new.id }
+        toast = nil
+    }
+    func renameList(_ id: String, _ name: String) { change("renameList", id, name) }
+    func deleteList(_ id: String) { change("deleteList", id) }
+    func addEntries(_ list: String, _ text: String) { change("addEntries", list, text) }
+    func toggleEntry(_ id: String) { change("toggleEntry", id) }
+    func removeEntry(_ id: String) { change("removeEntry", id) }
+    func clearChecked(_ list: String) { change("clearChecked", list) }
+    func sendToReminders(_ name: String, _ items: [String]) async {
+        do {
+            let added = try await RemindersExport.add(items, to: name)
+            toast = Toast(message: added == 0 ? "Reminders already has these" : "\(added) added to \(name) in Reminders", undo: false)
+        } catch { toast = Toast(message: error.localizedDescription, undo: false) }
+    }
+
     // MARK: settings
 
     func setTheme(_ id: String) { change("setTheme", id) }
@@ -213,6 +238,17 @@ final class AppModel {
             guard allowed else { return }
             change("setAlerts", true, lead)
         } else { change("setAlerts", false) }
+    }
+
+    /// Picking a time for one quest turns alerts on, so the choice isn't
+    /// silently ignored. Returns what stands in the way, if anything.
+    func alertPicked(_ value: String, timed: Bool) async -> String? {
+        guard value != "", value != "none" else { return nil }
+        let allowed = await alerts.ask()
+        permission = await alerts.permission()
+        guard allowed else { return "Allow notifications for Outpost in Settings" }
+        if !settings.alertsOn { change("setAlerts", true, settings.alertLead) }
+        return timed ? nil : "Add a time to get the alert"
     }
 
     /// Alerts are what this app is for, so the first quest with a time asks for

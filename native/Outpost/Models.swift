@@ -140,7 +140,7 @@ struct Suggestion: Decodable {
 
 struct Preview: Decodable, Identifiable {
     var index: Int; var title: String; var type: String; var region: String?
-    var date: String?; var time: String?; var note: String
+    var date: String?; var time: String?; var alert: String; var note: String
     var id: Int { index }
 }
 
@@ -183,4 +183,19 @@ enum Stamp {
     static func weekday(_ day: String?) -> Int {
         calendar.component(.weekday, from: date(day: day) ?? .now) - 1
     }
+}
+
+struct UpcomingDay: Decodable, Identifiable {
+    var day: String; var title: String; var quests: [Quest]
+    var id: String { day }
+}
+
+struct ListsData: Decodable {
+    struct Named: Decodable, Identifiable, Equatable { var id: String; var name: String }
+    struct Entry: Decodable, Identifiable { var id: String; var text: String; var done: Bool }
+    var lists: [Named] = []
+    var current: String?
+    var items: [Entry] = []
+    /// What's still to get, one per line.
+    var open = ""
 }

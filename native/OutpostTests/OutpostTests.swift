@@ -39,6 +39,20 @@ final class OutpostTests: XCTestCase {
         XCTAssertEqual(m.today.finished.count, 0)
     }
 
+    func testListsAndUpcoming() {
+        let place = folder(), m = model(in: place)
+        m.addList("Groceries")
+        let id = m.lists().current!
+        m.addEntries(id, "milk, eggs")
+        m.toggleEntry(m.lists().items[0].id)
+        XCTAssertEqual(model(in: place).lists().open, "eggs", "saved to disk")
+        m.clearChecked(id)
+        XCTAssertEqual(m.lists().items.map(\.text), ["eggs"])
+        m.add("dentist tomorrow 3pm", [["alert": "60"]])
+        XCTAssertEqual(m.upcoming().first?.title, "Tomorrow")
+        XCTAssertEqual(m.upcoming().first?.quests.map(\.title), ["Dentist"])
+    }
+
     func testDamagedFileIsKept() throws {
         let place = folder()
         try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)

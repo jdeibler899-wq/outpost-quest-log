@@ -65,6 +65,25 @@ option{background:var(--sheet);color:var(--ink)}
 .pv b{font-weight:600;flex:1 1 200px;min-width:0}
 .pv :is(input,select):not([type=checkbox],[type=file]){width:auto;min-height:40px;padding-top:6px;padding-bottom:6px}
 
+#coming{display:grid;gap:32px}
+.page-add{justify-self:start}
+.phone-add{display:none}
+
+/* lists */
+.li{display:flex;align-items:center;gap:8px;min-height:52px}
+.li label{flex:1;min-width:0;display:flex;align-items:center;gap:14px;align-self:stretch;cursor:pointer;padding:6px 0}
+.li input{position:absolute;opacity:0;width:1px;height:1px}
+.li input:checked+.box{background:var(--muted);border-color:var(--muted);color:var(--bg)}
+.li input:checked+.box .ic{opacity:1}
+.li input:focus-visible+.box{outline:2px solid var(--acc);outline-offset:2px}
+.li-t{overflow-wrap:anywhere;font-weight:500}
+.li.done .li-t{text-decoration:line-through;color:var(--muted)}
+.btn.plain{background:none;color:var(--muted)}
+.list-acts{margin-top:16px}
+#p-lists{gap:16px}
+#list-bar .seg{overflow-x:auto;max-width:100%}
+#list-bar .btn{margin-left:auto}
+
 /* quest rows: time, checkbox, title, type, area, chevron */
 .rows>*+*{border-top:1px solid var(--rule)}
 /* rows with a rounded hover shape draw the line themselves, so it stays straight */
@@ -268,15 +287,24 @@ progress::-webkit-progress-bar{background:var(--soft)}progress::-webkit-progress
   .two,.cols{grid-template-columns:minmax(0,1fr)}
 }
 @media(max-width:760px){
-  #app{padding:0 16px calc(88px + env(safe-area-inset-bottom))}
+  #app{padding:0 16px calc(76px + env(safe-area-inset-bottom))}
   .top{padding:calc(16px + env(safe-area-inset-top)) 0 14px}
   h1{font-size:26px}
-  .tabs{position:fixed;z-index:20;left:0;right:0;bottom:0;gap:0;padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--rule)}
-  .tabs a{flex:1;flex-direction:column;justify-content:center;gap:2px;min-height:50px;padding:0;font-size:13px}
+  .tabs{position:fixed;z-index:20;left:0;right:0;bottom:0;gap:0;padding:4px 4px max(4px,calc(env(safe-area-inset-bottom) - 14px));background:var(--bg);border-top:1px solid var(--rule)}
+  .tabs a{flex:1;flex-direction:column;justify-content:center;gap:2px;min-height:50px;padding:0;font-size:12px}
   .tabs a .ic{display:block}
-  #toast{bottom:calc(80px + env(safe-area-inset-bottom))}
+  #toast{bottom:calc(68px + env(safe-area-inset-bottom))}
   .page.on,#list,#undated,#inbox{gap:24px}
   .add input:not([type=checkbox]){font-size:16px}
+  /* on a phone a quest is added in its own window */
+  #qa-form,#qa-preview{display:none!important}
+  .phone-add{display:inline-flex;min-height:48px}
+  .page-add{justify-self:stretch;min-height:48px}
+  #coming{gap:24px}
+  dialog:has(.editor){width:100vw;height:100dvh;max-height:100dvh;margin:0;border-radius:0;padding:calc(16px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom))}
+  dialog .editor{align-content:start}
+  #list-bar .seg{flex:1 1 0;min-width:0}
+  #list-bar .seg a{flex:1 0 auto;padding:0 12px}
   #qa-preview{margin-top:-12px}
   .pv b{flex-basis:100%}.pv :is(input,select):not([type=checkbox],[type=file]){flex:1 1 40%}
   .row{--in:10px;grid-template-columns:24px auto auto minmax(0,1fr) 18px;gap:2px 12px;padding:10px;margin:0 -10px}
@@ -311,5 +339,10 @@ progress::-webkit-progress-bar{background:var(--soft)}progress::-webkit-progress
   .themes{grid-template-columns:repeat(2,minmax(0,1fr))}.theme{padding:8px 10px;gap:8px;line-height:1.2}.sw i{width:9px}
   .areas{grid-template-columns:repeat(2,minmax(0,1fr))}
   .set:has(.btns){flex-wrap:wrap}
+}
+/* iOS 26 starts a Home Screen app one status bar short, which lifts the tab bar
+   off the bottom. Asking for the full screen height avoids it. */
+@media(display-mode:standalone){
+  @supports(-webkit-touch-callout:none){html{min-height:100vh}}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

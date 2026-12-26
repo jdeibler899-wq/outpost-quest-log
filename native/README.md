@@ -43,6 +43,12 @@ closed. An iPhone holds 64 at once, so the app keeps the soonest 56 scheduled
 and adds more each time it opens or refreshes in the background. Each alert can
 finish the quest, remind you again in 10 minutes, or move it to tomorrow.
 
+## Lists and Reminders
+
+Add to Reminders copies the open items of a list into a Reminders list with the
+same name and skips ones already there. Notes has no way for an app to write to
+it, so use Share list and pick Notes.
+
 ## Google sign-in
 
 Sync uses the same Firebase data as the website. It needs one ID, once:

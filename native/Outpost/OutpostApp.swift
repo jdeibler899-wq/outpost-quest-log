@@ -49,10 +49,9 @@ struct OutpostApp: App {
             Button("Quick Add") { model.page = .today; model.addFocus += 1 }.keyboardShortcut("l")
         }
         CommandGroup(before: .toolbar) {
-            Button("Today") { model.page = .today }.keyboardShortcut("1")
-            Button("Calendar") { model.page = .calendar }.keyboardShortcut("2")
-            Button("Progress") { model.page = .progress }.keyboardShortcut("3")
-            Button("Settings") { model.page = .settings }.keyboardShortcut("4")
+            ForEach(Array(Page.allCases.enumerated()), id: \.element) { i, page in
+                Button(page.name) { model.page = page }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
+            }
             Divider()
         }
         CommandMenu("Quest") {

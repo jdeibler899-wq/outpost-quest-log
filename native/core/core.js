@@ -12,11 +12,12 @@
 import './url.js';
 import { dayKey, addDays, fromKey, fmtDay, fmtTime, fmtHour, dowName, pad } from '../../js/dates.js';
 import { sortInput, parseChunk } from '../../js/parser.js';
-import { RULES, TYPES, DEFAULT_REGIONS, newState, levelInfo, missCost, complete, habitCheck, fortify, rollover, weekReport, weekSummaryText, today, isOverdue, pickBonus, areaName, itemsOn, reschedule } from '../../js/game.js';
+import { RULES, TYPES, DEFAULT_REGIONS, newState, levelInfo, missCost, complete, habitCheck, fortify, rollover, weekReport, weekSummaryText, today, isOverdue, pickBonus, areaName, itemsOn, reschedule, comingUp } from '../../js/game.js';
 import { viewDays, viewTitle, step, hourRange, lanes, toMin, longDay } from '../../js/planner.js';
 import { describe, track, grid, cleanRule, occursOn } from '../../js/repeat.js';
 import { undoStep } from '../../js/undo.js';
-import { stamp, merge } from '../../js/sync.js';
+import { stamp, merge, RECORDS } from '../../js/sync.js';
+import * as lists from '../../js/lists.js';
 import { alertsBetween, LEADS } from '../../js/notify.js';
 import { mapsUrl, parseMapsLink } from '../../js/places.js';
 import { parseLinks, linksText } from '../../js/links.js';
@@ -35,7 +36,7 @@ const canon = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Ar
 // in and whenever they were saved. Otherwise two devices that agree would keep
 // sending each other the same quests in a different order.
 const byId = (a, b) => (String(a.id) < String(b.id) ? -1 : 1);
-const essence = ({ savedAt: _, ...s }) => canon({ ...s, items: [...s.items].sort(byId), habits: [...s.habits].sort(byId), log: [...s.log].sort(byId) });
+const essence = ({ savedAt: _, ...s }) => canon({ ...s, ...Object.fromEntries([...RECORDS, 'log'].map(k => [k, [...s[k]].sort(byId)])) });
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const now = () => new Date();
 const tday = () => today(state, now());
@@ -52,7 +53,7 @@ function migrate(s) {
   s.settings.notify ||= { on: false, lead: 10 };
   s.stats = { ...base.stats, ...s.stats };
   s.gcal ||= { map: {} }; s.gcal.map ||= {};
-  s.items ||= []; s.habits ||= []; s.history ||= {}; s.log ||= [];
+  s.items ||= []; s.habits ||= []; s.lists ||= []; s.listItems ||= []; s.history ||= {}; s.log ||= [];
   return s;
 }
 
@@ -130,7 +131,7 @@ export function mergeRemote(json, first = false) {
 // Does the synced copy already hold everything this device has?
 export const matches = json => { try { return essence(migrate(JSON.parse(json))) === essence(state); } catch { return false; } };
 export const savedAt = () => state.savedAt || 0;
-export const hasData = () => !!(state.items.length || state.habits.length || state.log.length);
+export const hasData = () => !!(state.log.length || RECORDS.some(k => state[k].length));
 
 // ---------- day end ----------
 export const dayOver = () => state.lastDay < tday();
@@ -198,6 +199,38 @@ export function todayView() {
   };
 }
 
+// Later days, as the Upcoming page shows them.
+export function upcomingView() {
+  const t = tday();
+  return comingUp(state, t).map(d => ({ day: d.day, title: d.day === addDays(t, 1) ? 'Tomorrow' : longDay(d.day), quests: d.items.map(i => row(i, { time: i.time ? fmtTime(i.time) : 'Any time' })) }));
+}
+
+// ---------- lists ----------
+export function listsView(id) {
+  const all = lists.listsInOrder(state), list = all.find(l => l.id === id) || all[0];
+  return { lists: all.map(l => ({ id: l.id, name: l.name })), current: list?.id || null,
+    items: list ? lists.entries(state, list.id).map(i => ({ id: i.id, text: i.text, done: !!i.done })) : [],
+    open: list ? lists.openText(state, list.id) : '' };
+}
+export function addList(name) {
+  const l = lists.addList(state, name);
+  return l ? { ...commit(null), show: l.id } : nothing();
+}
+export const renameList = (id, name) => lists.renameList(state, id, name) ? commit('List renamed') : nothing();
+export function deleteList(id) {
+  const l = state.lists.find(x => x.id === id);
+  if (!l) return nothing();
+  lists.deleteList(state, id);
+  return commit(`Deleted ${l.name}`);
+}
+export const addEntries = (id, text) => lists.addEntries(state, id, text) ? commit(null) : nothing();
+export function toggleEntry(id) {
+  const i = lists.toggleEntry(state, id);
+  return i ? commit(null, { feel: i.done ? 'done' : 'undo' }) : nothing();
+}
+export function removeEntry(id) { lists.removeEntry(state, id); return commit('Item deleted'); }
+export function clearChecked(id) { lists.clearChecked(state, id); return commit('Checked items cleared'); }
+
 const TYPE_ORDER = { main: 0, side: 1, event: 2, reminder: 3 };
 export function calendarView(view, day) {
   const t = tday(), days = viewDays(view, day), n = now(), nowDay = dayKey(n), mins = n.getHours() * 60 + n.getMinutes();
@@ -258,6 +291,8 @@ function sorted(text, fixes = []) {
   return sortInput(v, now()).map((p, i) => {
     const o = { ...p, ...fixes[i] };
     if (o.type === 'review') o.type = 'side';
+    // the preview's menus hand back text; a lead time is saved as a number
+    if (typeof o.alert === 'string') o.alert = o.alert === '' ? null : o.alert === 'none' ? 'none' : +o.alert;
     if (fixes[i] && 'date' in fixes[i] && !fixes[i].date) o.repeat = null;
     if (o.repeat && !o.date) o.date = tday();
     return o;
@@ -265,6 +300,7 @@ function sorted(text, fixes = []) {
 }
 export const preview = (text, fixes) => sorted(text, fixes).map((p, i) => ({
   index: i, title: p.title, type: p.type, region: p.region || null, date: p.date || null, time: p.time || null,
+  alert: alertText(p.alert),
   note: [p.repeat && describe(p.repeat, p.date), p.place && `At ${p.place}`].filter(Boolean).join(', '),
 }));
 function newItem(d) {
@@ -471,7 +507,7 @@ export function restore(json, linked) {
   const t = Date.now();
   if (linked) {
     s.resetAt = t; s.deleted = { ...state.deleted };
-    for (const r of [...s.items, ...s.habits]) { r.updated = t; delete s.deleted[r.id]; }
+    for (const r of RECORDS.flatMap(k => s[k])) { r.updated = t; delete s.deleted[r.id]; }
     const ids = new Set(s.items.map(i => i.id));
     s.gcal = { ...state.gcal, map: Object.fromEntries(Object.entries(state.gcal?.map || {}).filter(([id]) => ids.has(id))) };
     state = s;

@@ -118,7 +118,8 @@ struct QuestRow: View {
     }
 
     @ViewBuilder private var check: some View {
-        if quest.type == "review" { Color.clear.frame(width: 24, height: 24) } else {
+        // a later day of a repeating quest can’t be finished yet
+        if quest.type == "review" || quest.occ.map({ $0 > model.today.day }) == true { Color.clear.frame(width: 24, height: 24) } else {
             Button { model.finish(quest) } label: { CheckCircle(done: quest.done, color: theme.text(quest.type, onNext: isNext)) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Finished: \(quest.title)").accessibilityAddTraits(quest.done ? .isSelected : [])

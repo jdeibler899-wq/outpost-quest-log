@@ -10,7 +10,7 @@ test('each view shows its days', () => {
   assert.deepEqual(viewDays('day', '2026-12-26'), ['2026-12-26']);
   assert.deepEqual(viewDays('3day', '2026-12-30'), ['2026-12-30', '2026-12-31', '2027-01-01']);
   const w = viewDays('week', '2026-12-26');
-  assert.equal(w[0], '2026-12-21'); assert.equal(w.length, 7);
+  assert.equal(w[0], '2026-12-26'); assert.equal(w.at(-1), '2027-01-01'); assert.equal(w.length, 7);
   const m = viewDays('month', '2026-12-26');
   assert.equal(m[0], '2026-11-30'); assert.equal(m.at(-1), '2027-01-03'); assert.equal(m.length % 7, 0);
 });
@@ -25,7 +25,7 @@ test('stepping moves by the size of the view', () => {
 
 test('titles name the days on screen', () => {
   assert.equal(viewTitle('day', '2026-12-26'), 'Saturday, December 26');
-  assert.equal(viewTitle('week', '2026-12-26'), 'Dec 21 to 27');
+  assert.equal(viewTitle('week', '2026-12-26'), 'Dec 26 to Jan 1');
   assert.equal(viewTitle('3day', '2026-12-30'), 'Dec 30 to Jan 1');
   assert.equal(viewTitle('month', '2026-12-26'), 'December 2026');
 });

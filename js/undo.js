@@ -2,6 +2,8 @@
 // the state holds now, so tasks that arrived from another device in the
 // meantime stay. `before` and `after` are the states around the step.
 
+import { RECORDS } from './sync.js';
+
 const byId = l => new Map((l || []).map(r => [r.id, r]));
 const same = (x, y) => {
   if (!x || !y) return x === y;
@@ -14,11 +16,12 @@ export function undoStep(state, before, after, t = Date.now()) {
   // A reset or a restored backup replaced everything, so everything goes back.
   if ((before.resetAt || 0) !== (after.resetAt || 0)) {
     const back = { ...before, resetAt: t, gcal: state.gcal, deleted: { ...state.deleted } };
-    for (const r of [...back.items, ...back.habits]) { r.updated = t; delete back.deleted[r.id]; }
+    for (const r of RECORDS.flatMap(k => back[k] || [])) { r.updated = t; delete back.deleted[r.id]; }
     return back;
   }
   state.deleted ||= {};
-  for (const key of ['items', 'habits']) {
+  for (const key of RECORDS) {
+    state[key] ||= [];
     const was = byId(before[key]), is = byId(after[key]);
     for (const id of new Set([...was.keys(), ...is.keys()])) {
       const old = was.get(id);

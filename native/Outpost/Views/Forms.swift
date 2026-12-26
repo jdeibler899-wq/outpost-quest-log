@@ -15,11 +15,12 @@ struct QuestForm: View {
     @State private var touched: Set<String> = []
     @State private var more: Bool
     @State private var settled = false
+    @State private var alertProblem: String?
 
     init(id: String?, occ: String?, was: QuestDraft, dialog: Bool, close: @escaping () -> Void) {
         self.id = id; self.occ = occ; self.was = was; self.dialog = dialog; self.close = close
         _draft = State(initialValue: was)
-        _more = State(initialValue: !(was.place + was.notes + was.links + was.alert).isEmpty)
+        _more = State(initialValue: !(was.place + was.notes + was.links).isEmpty)
     }
 
     var body: some View {
@@ -40,7 +41,11 @@ struct QuestForm: View {
                     WhenBox(name: "Time", kind: .time, value: Binding(get: { draft.time }, set: { touched.insert("time"); draft.time = $0; if $0 != nil, draft.date == nil { draft.date = model.today.day } }))
                 }
                 Labeled("Repeat") { RepeatSelect(rule: rule, start: draft.date) }
+                Labeled("Alert") { Select(name: "Alert", options: AlertChoices.options(s, draft.alert), value: $draft.alert) }
             }
+            .onChange(of: draft.alert) { checkAlert() }
+            .onChange(of: draft.time) { if alertProblem != nil { checkAlert() } }
+            if let alertProblem { Text(alertProblem).foregroundStyle(theme.main) }
             RepeatDetails(rule: rule, start: draft.date)
             VStack(alignment: .leading, spacing: 12) {
                 Button { more.toggle() } label: {
@@ -50,9 +55,6 @@ struct QuestForm: View {
                 if more {
                     FieldGrid {
                         Labeled("Place") { TextBox(name: "Place", text: $draft.place, hint: "Name or Apple Maps link") }
-                        Labeled("Alert") {
-                            Select(name: "Alert", options: [.init(id: "", name: usual), .init(id: "none", name: "No alert")] + s.leads.map { .init(id: String($0.value), name: $0.name) }, value: $draft.alert)
-                        }
                     }
                     Labeled("Notes") { TextArea(name: "Notes", text: $draft.notes) }
                     Labeled("Links, one per line") {
@@ -79,9 +81,8 @@ struct QuestForm: View {
     }
 
     private var blank: Bool { draft.title.trimmingCharacters(in: .whitespaces).isEmpty }
-    private var usual: String {
-        let s = model.settings
-        return s.alertsOn ? "Usual, \((s.leads.first { $0.value == s.alertLead }?.name ?? "").lowercased())" : "Usual, off"
+    private func checkAlert() {
+        Task { alertProblem = await model.alertPicked(draft.alert, timed: draft.time != nil) }
     }
     private var rule: Binding<RepeatRule?> {
         Binding(get: { draft.repeat }, set: { touched.insert("repeat"); draft.repeat = $0; if $0 != nil, draft.date == nil { draft.date = model.today.day } })
@@ -113,6 +114,17 @@ struct QuestForm: View {
             if let r = s.region, !touched.contains("region") { draft.region = r }
         }
         if let p = s.place, draft.place.isEmpty { draft.place = p }
+    }
+}
+
+/// The alert menu for one quest. An empty value follows the setting, which may be off.
+enum AlertChoices {
+    static func options(_ s: SettingsData, _ current: String) -> [Option<String>] {
+        let usual = (s.leads.first { $0.value == s.alertLead }?.name ?? "").lowercased()
+        let first: [Option<String>] = s.alertsOn
+            ? [.init(id: "", name: "Usual, \(usual)"), .init(id: "none", name: "No alert")]
+            : [.init(id: current == "none" ? "none" : "", name: "No alert")]
+        return first + s.leads.map { .init(id: String($0.value), name: $0.name) }
     }
 }
 

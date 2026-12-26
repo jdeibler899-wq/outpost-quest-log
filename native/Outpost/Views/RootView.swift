@@ -57,6 +57,8 @@ struct RootView: View {
     @ViewBuilder private var page: some View {
         switch model.page {
         case .today: TodayPage()
+        case .upcoming: UpcomingPage()
+        case .lists: ListsPage()
         case .calendar: CalendarPage(view: $calendarView)
         case .progress: ProgressPage()
         case .settings: SettingsPage()
@@ -67,6 +69,8 @@ struct RootView: View {
         case .today: model.today.title
         case .calendar: model.calendar(calendarView, model.calendarDay).title
         case .progress: "Progress"
+        case .upcoming: "Upcoming"
+        case .lists: "Lists"
         case .settings: "Settings"
         }
     }
@@ -96,7 +100,7 @@ struct RootView: View {
             ForEach(Page.allCases, id: \.self) { p in
                 let on = model.page == p
                 Button { model.page = p } label: {
-                    VStack(spacing: 2) { Icon(p.rawValue); Text(p.name).font(.medium(13)) }
+                    VStack(spacing: 2) { Icon(p.rawValue); Text(p.name).font(.medium(12)).lineLimit(1).minimumScaleFactor(0.8) }
                         .foregroundStyle(on ? theme.ink : theme.muted)
                         .frame(maxWidth: .infinity, minHeight: 50)
                         .background(on ? theme.soft : .clear, in: .rect(cornerRadius: 8)).contentShape(.rect)

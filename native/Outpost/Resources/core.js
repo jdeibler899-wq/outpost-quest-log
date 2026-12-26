@@ -23,6 +23,8 @@ var Outpost = (() => {
   __export(core_exports, {
     acceptBonus: () => acceptBonus,
     addDraft: () => addDraft,
+    addEntries: () => addEntries2,
+    addList: () => addList2,
     addText: () => addText,
     alerts: () => alerts,
     backup: () => backup,
@@ -31,9 +33,11 @@ var Outpost = (() => {
     calendarView: () => calendarView,
     canUndo: () => canUndo,
     changeType: () => changeType,
+    clearChecked: () => clearChecked2,
     closeDays: () => closeDays,
     dayOver: () => dayOver,
     deleteHabit: () => deleteHabit,
+    deleteList: () => deleteList2,
     draft: () => draft,
     draftFrom: () => draftFrom,
     dump: () => dump,
@@ -45,6 +49,7 @@ var Outpost = (() => {
     hasData: () => hasData,
     historyOf: () => historyOf,
     inboxView: () => inboxView,
+    listsView: () => listsView,
     load: () => load,
     matches: () => matches,
     menuFor: () => menuFor,
@@ -56,7 +61,9 @@ var Outpost = (() => {
     progressView: () => progressView,
     readBackup: () => readBackup,
     remove: () => remove,
+    removeEntry: () => removeEntry2,
     renameArea: () => renameArea,
+    renameList: () => renameList2,
     reset: () => reset,
     restore: () => restore,
     saveDraft: () => saveDraft,
@@ -70,7 +77,9 @@ var Outpost = (() => {
     suggest: () => suggest,
     tickHabit: () => tickHabit,
     todayView: () => todayView,
+    toggleEntry: () => toggleEntry2,
     undo: () => undo,
+    upcomingView: () => upcomingView,
     weekForClaude: () => weekForClaude
   });
 
@@ -595,6 +604,9 @@ var Outpost = (() => {
       v: 1,
       items: [],
       habits: [],
+      lists: [],
+      // see lists.js
+      listItems: [],
       stats: { happiness: RULES.startHappiness, threat: 0, scrip: 0, xp: 0, missStreak: 0 },
       history: {},
       // gameDay -> happiness at day end
@@ -669,6 +681,29 @@ var Outpost = (() => {
   }
   function itemsOn(state2, day) {
     return state2.items.filter((i) => i.type !== "review" && isOn(i, day)).map((i) => instance(i, day));
+  }
+  function comingUp(state2, day, span = 60) {
+    const out = [];
+    for (const it of state2.items) {
+      if (it.type === "review" || !it.date) continue;
+      if (!it.repeat) {
+        if (!it.done && it.date > day) out.push({ day: it.date, it });
+        continue;
+      }
+      for (let k = addDays(day, 1), i = 0; i < span; k = addDays(k, 1), i++) {
+        if (occursOn(it.repeat, it.date, k) && !it.hits?.[k]) {
+          out.push({ day: k, it: instance(it, k) });
+          break;
+        }
+      }
+    }
+    out.sort((a, b) => a.day.localeCompare(b.day) || !a.it.time - !b.it.time || (a.it.time || "").localeCompare(b.it.time || ""));
+    const days = [];
+    for (const { day: d, it } of out) {
+      if (days.at(-1)?.day !== d) days.push({ day: d, items: [] });
+      days.at(-1).items.push(it);
+    }
+    return days;
   }
   function complete(state2, id, now2 = /* @__PURE__ */ new Date(), occ = null) {
     const it = state2.items.find((i) => i.id === id);
@@ -854,8 +889,7 @@ ${upcoming}`;
       for (let k = weekStart(dayKey(new Date(d.getFullYear(), d.getMonth(), 1))); k <= last || out.length % 7; k = addDays(k, 1)) out.push(k);
       return out;
     }
-    const from = view === "week" ? weekStart(day) : day;
-    return Array.from({ length: SPAN[view] }, (_, i) => addDays(from, i));
+    return Array.from({ length: SPAN[view] }, (_, i) => addDays(day, i));
   }
   function step(view, day, dir) {
     if (view !== "month") return addDays(day, SPAN[view] * dir);
@@ -910,66 +944,15 @@ ${upcoming}`;
     return list;
   }
 
-  // js/undo.js
-  var byId = (l) => new Map((l || []).map((r) => [r.id, r]));
-  var same = (x, y) => {
-    if (!x || !y) return x === y;
-    const { updated: a, ...p } = x, { updated: b, ...q } = y;
-    return JSON.stringify(p) === JSON.stringify(q);
-  };
-  var clamp2 = (v, hi = Infinity) => Math.max(0, Math.min(hi, v));
-  function undoStep(state2, before, after, t = Date.now()) {
-    if ((before.resetAt || 0) !== (after.resetAt || 0)) {
-      const back = { ...before, resetAt: t, gcal: state2.gcal, deleted: { ...state2.deleted } };
-      for (const r of [...back.items, ...back.habits]) {
-        r.updated = t;
-        delete back.deleted[r.id];
-      }
-      return back;
-    }
-    state2.deleted ||= {};
-    for (const key of ["items", "habits"]) {
-      const was = byId(before[key]), is = byId(after[key]);
-      for (const id of /* @__PURE__ */ new Set([...was.keys(), ...is.keys()])) {
-        const old = was.get(id);
-        if (same(old, is.get(id))) continue;
-        const i = state2[key].findIndex((r) => r.id === id);
-        if (!old) {
-          if (i >= 0) state2[key].splice(i, 1);
-          continue;
-        }
-        const back = { ...old, updated: t };
-        delete state2.deleted[id];
-        if (i >= 0) state2[key][i] = back;
-        else state2[key].push(back);
-      }
-    }
-    const had = new Set(before.log.map((l) => l.id)), s = state2.stats;
-    for (const l of after.log) {
-      if (!l.id || had.has(l.id) || !state2.log.some((x) => x.id === l.id)) continue;
-      s.xp = clamp2(s.xp - l.xp);
-      s.scrip = clamp2(s.scrip - l.scrip);
-      s.happiness = clamp2(s.happiness - l.happy, 100);
-      s.threat = clamp2(s.threat - l.threat);
-      state2.log = state2.log.filter((x) => x.id !== l.id);
-      state2.deleted[l.id] = t;
-    }
-    for (const k of /* @__PURE__ */ new Set([...Object.keys(before.settings), ...Object.keys(after.settings)])) {
-      if (JSON.stringify(before.settings[k]) === JSON.stringify(after.settings[k])) continue;
-      if (k in before.settings) state2.settings[k] = before.settings[k];
-      else delete state2.settings[k];
-    }
-    if (JSON.stringify(before.bonus) !== JSON.stringify(after.bonus)) state2.bonus = before.bonus;
-    return state2;
-  }
-
   // js/sync.js
   var rid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   var json = JSON.stringify;
   var content = ({ updated, penalized, ...r }) => json(r);
+  var RECORDS = ["items", "habits", "lists", "listItems"];
   function stamp(prev, next, now2 = Date.now()) {
     next.deleted ||= {};
-    for (const key of ["items", "habits"]) {
+    for (const key of RECORDS) {
+      next[key] ||= [];
       const before = new Map((prev?.[key] || []).map((r) => [r.id, r]));
       const ids = /* @__PURE__ */ new Set();
       for (const r of next[key]) {
@@ -1041,7 +1024,7 @@ ${upcoming}`;
     const [x, y] = (a?.last || 0) > (b?.last || 0) ? [b, a] : [a, b];
     return { ...a, ...b, map: { ...x?.map, ...y?.map }, ...y?.last ? { last: y.last } : {} };
   }
-  var blank = (s) => !s.savedAt && !s.items?.length && !s.habits?.length && !s.log?.length;
+  var blank = (s) => !s.savedAt && !s.log?.length && RECORDS.every((k) => !s[k]?.length);
   function merge(a, b) {
     if (!a || b && blank(a)) return b || a;
     if (!b || blank(b)) return a;
@@ -1058,14 +1041,12 @@ ${upcoming}`;
     if (ra !== rb) {
       const [keep2, old, at] = ra > rb ? [older, newer, ra] : [newer, older, rb];
       const fresh = (l = []) => l.filter((r) => (r.updated || 0) > at);
-      out.items = mergeRecords(keep2.items, fresh(old.items), deleted);
-      out.habits = mergeRecords(keep2.habits, fresh(old.habits), deleted);
+      for (const k of RECORDS) out[k] = mergeRecords(keep2[k], fresh(old[k]), deleted);
       for (const k of ["resetAt", "log", "stats", "history", "bonus", "lastDay", "gcal"]) if (k in keep2) out[k] = keep2[k];
       else delete out[k];
       return out;
     }
-    out.items = mergeRecords(older.items, newer.items, deleted);
-    out.habits = mergeRecords(older.habits, newer.habits, deleted);
+    for (const k of RECORDS) out[k] = mergeRecords(older[k], newer[k], deleted);
     const { log, stats, wrong } = mergeLog(older, newer, out.items, deleted);
     if (wrong.size) out.items = out.items.map((i) => wrong.has(i.id) && i.penalized ? { ...i, penalized: null } : i);
     out.log = log;
@@ -1075,6 +1056,103 @@ ${upcoming}`;
     if ((older.lastDay || "") > (newer.lastDay || "")) out.lastDay = older.lastDay;
     return out;
   }
+
+  // js/undo.js
+  var byId = (l) => new Map((l || []).map((r) => [r.id, r]));
+  var same = (x, y) => {
+    if (!x || !y) return x === y;
+    const { updated: a, ...p } = x, { updated: b, ...q } = y;
+    return JSON.stringify(p) === JSON.stringify(q);
+  };
+  var clamp2 = (v, hi = Infinity) => Math.max(0, Math.min(hi, v));
+  function undoStep(state2, before, after, t = Date.now()) {
+    if ((before.resetAt || 0) !== (after.resetAt || 0)) {
+      const back = { ...before, resetAt: t, gcal: state2.gcal, deleted: { ...state2.deleted } };
+      for (const r of RECORDS.flatMap((k) => back[k] || [])) {
+        r.updated = t;
+        delete back.deleted[r.id];
+      }
+      return back;
+    }
+    state2.deleted ||= {};
+    for (const key of RECORDS) {
+      state2[key] ||= [];
+      const was = byId(before[key]), is = byId(after[key]);
+      for (const id of /* @__PURE__ */ new Set([...was.keys(), ...is.keys()])) {
+        const old = was.get(id);
+        if (same(old, is.get(id))) continue;
+        const i = state2[key].findIndex((r) => r.id === id);
+        if (!old) {
+          if (i >= 0) state2[key].splice(i, 1);
+          continue;
+        }
+        const back = { ...old, updated: t };
+        delete state2.deleted[id];
+        if (i >= 0) state2[key][i] = back;
+        else state2[key].push(back);
+      }
+    }
+    const had = new Set(before.log.map((l) => l.id)), s = state2.stats;
+    for (const l of after.log) {
+      if (!l.id || had.has(l.id) || !state2.log.some((x) => x.id === l.id)) continue;
+      s.xp = clamp2(s.xp - l.xp);
+      s.scrip = clamp2(s.scrip - l.scrip);
+      s.happiness = clamp2(s.happiness - l.happy, 100);
+      s.threat = clamp2(s.threat - l.threat);
+      state2.log = state2.log.filter((x) => x.id !== l.id);
+      state2.deleted[l.id] = t;
+    }
+    for (const k of /* @__PURE__ */ new Set([...Object.keys(before.settings), ...Object.keys(after.settings)])) {
+      if (JSON.stringify(before.settings[k]) === JSON.stringify(after.settings[k])) continue;
+      if (k in before.settings) state2.settings[k] = before.settings[k];
+      else delete state2.settings[k];
+    }
+    if (JSON.stringify(before.bonus) !== JSON.stringify(after.bonus)) state2.bonus = before.bonus;
+    return state2;
+  }
+
+  // js/lists.js
+  var uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  function addList(state2, name) {
+    const n = String(name || "").trim();
+    if (!n) return null;
+    const list = { id: uid(), name: n, created: Date.now() };
+    state2.lists.push(list);
+    return list;
+  }
+  function renameList(state2, id, name) {
+    const list = state2.lists.find((l) => l.id === id), n = String(name || "").trim();
+    if (!list || !n || n === list.name) return false;
+    list.name = n;
+    return true;
+  }
+  function deleteList(state2, id) {
+    state2.lists = state2.lists.filter((l) => l.id !== id);
+    state2.listItems = state2.listItems.filter((i) => i.list !== id);
+  }
+  function addEntries(state2, listId, text) {
+    if (!state2.lists.some((l) => l.id === listId)) return 0;
+    const parts = String(text || "").split(/\n|;|,(?!\d)/).map((s) => s.trim()).filter(Boolean);
+    const t = Date.now();
+    parts.forEach((p, i) => state2.listItems.push({ id: uid(), list: listId, text: p, done: false, created: t + i }));
+    return parts.length;
+  }
+  function entries(state2, listId) {
+    return state2.listItems.filter((i) => i.list === listId).sort((a, b) => a.done - b.done || a.created - b.created || (a.id < b.id ? -1 : 1));
+  }
+  var listsInOrder = (state2) => [...state2.lists].sort((a, b) => a.created - b.created || (a.id < b.id ? -1 : 1));
+  function toggleEntry(state2, id) {
+    const it = state2.listItems.find((i) => i.id === id);
+    if (it) it.done = !it.done;
+    return it;
+  }
+  function removeEntry(state2, id) {
+    state2.listItems = state2.listItems.filter((i) => i.id !== id);
+  }
+  function clearChecked(state2, listId) {
+    state2.listItems = state2.listItems.filter((i) => i.list !== listId || !i.done);
+  }
+  var openText = (state2, listId) => entries(state2, listId).filter((i) => !i.done).map((i) => i.text).join("\n");
 
   // js/notify.js
   var LEADS = [[0, "At the time"], [5, "5 min before"], [10, "10 min before"], [15, "15 min before"], [30, "30 min before"], [60, "1 hour before"], [120, "2 hours before"], [1440, "1 day before"]];
@@ -1209,8 +1287,8 @@ ${upcoming}`;
   var clone = (v) => JSON.parse(JSON.stringify(v));
   var canon = (v) => JSON.stringify(v, (k, x) => x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a < b ? -1 : 1)) : x);
   var byId2 = (a, b) => String(a.id) < String(b.id) ? -1 : 1;
-  var essence = ({ savedAt: _, ...s }) => canon({ ...s, items: [...s.items].sort(byId2), habits: [...s.habits].sort(byId2), log: [...s.log].sort(byId2) });
-  var uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  var essence = ({ savedAt: _, ...s }) => canon({ ...s, ...Object.fromEntries([...RECORDS, "log"].map((k) => [k, [...s[k]].sort(byId2)])) });
+  var uid2 = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   var now = () => /* @__PURE__ */ new Date();
   var tday = () => today(state, now());
   var find = (id) => state.items.find((i) => i.id === id);
@@ -1230,6 +1308,8 @@ ${upcoming}`;
     s.gcal.map ||= {};
     s.items ||= [];
     s.habits ||= [];
+    s.lists ||= [];
+    s.listItems ||= [];
     s.history ||= {};
     s.log ||= [];
     return s;
@@ -1315,7 +1395,7 @@ ${upcoming}`;
     }
   };
   var savedAt = () => state.savedAt || 0;
-  var hasData = () => !!(state.items.length || state.habits.length || state.log.length);
+  var hasData = () => !!(state.log.length || RECORDS.some((k) => state[k].length));
   var dayOver = () => state.lastDay < tday();
   function closeDays() {
     const ev = rollover(state, now());
@@ -1391,6 +1471,43 @@ ${upcoming}`;
       undated: undatedQuests().map((i) => row(i)),
       habits: state.habits.map((h) => ({ id: h.id, name: h.name, done: h.days.includes(day) }))
     };
+  }
+  function upcomingView() {
+    const t = tday();
+    return comingUp(state, t).map((d) => ({ day: d.day, title: d.day === addDays(t, 1) ? "Tomorrow" : longDay(d.day), quests: d.items.map((i) => row(i, { time: i.time ? fmtTime(i.time) : "Any time" })) }));
+  }
+  function listsView(id) {
+    const all = listsInOrder(state), list = all.find((l) => l.id === id) || all[0];
+    return {
+      lists: all.map((l) => ({ id: l.id, name: l.name })),
+      current: list?.id || null,
+      items: list ? entries(state, list.id).map((i) => ({ id: i.id, text: i.text, done: !!i.done })) : [],
+      open: list ? openText(state, list.id) : ""
+    };
+  }
+  function addList2(name) {
+    const l = addList(state, name);
+    return l ? { ...commit(null), show: l.id } : nothing();
+  }
+  var renameList2 = (id, name) => renameList(state, id, name) ? commit("List renamed") : nothing();
+  function deleteList2(id) {
+    const l = state.lists.find((x) => x.id === id);
+    if (!l) return nothing();
+    deleteList(state, id);
+    return commit(`Deleted ${l.name}`);
+  }
+  var addEntries2 = (id, text) => addEntries(state, id, text) ? commit(null) : nothing();
+  function toggleEntry2(id) {
+    const i = toggleEntry(state, id);
+    return i ? commit(null, { feel: i.done ? "done" : "undo" }) : nothing();
+  }
+  function removeEntry2(id) {
+    removeEntry(state, id);
+    return commit("Item deleted");
+  }
+  function clearChecked2(id) {
+    clearChecked(state, id);
+    return commit("Checked items cleared");
   }
   var TYPE_ORDER = { main: 0, side: 1, event: 2, reminder: 3 };
   function calendarView(view, day) {
@@ -1469,6 +1586,7 @@ ${upcoming}`;
     return sortInput(v, now()).map((p, i) => {
       const o = { ...p, ...fixes[i] };
       if (o.type === "review") o.type = "side";
+      if (typeof o.alert === "string") o.alert = o.alert === "" ? null : o.alert === "none" ? "none" : +o.alert;
       if (fixes[i] && "date" in fixes[i] && !fixes[i].date) o.repeat = null;
       if (o.repeat && !o.date) o.date = tday();
       return o;
@@ -1481,10 +1599,11 @@ ${upcoming}`;
     region: p.region || null,
     date: p.date || null,
     time: p.time || null,
+    alert: alertText(p.alert),
     note: [p.repeat && describe(p.repeat, p.date), p.place && `At ${p.place}`].filter(Boolean).join(", ")
   }));
   function newItem(d) {
-    const it = { id: uid(), title: d.title, type: d.type, region: d.region, date: d.date, time: d.time, notes: d.notes || "", done: false, created: Date.now() };
+    const it = { id: uid2(), title: d.title, type: d.type, region: d.region, date: d.date, time: d.time, notes: d.notes || "", done: false, created: Date.now() };
     for (const k of ["place", "geo", "alert", "links"]) if (d[k] != null) it[k] = d[k];
     if (d.repeat) {
       it.repeat = d.repeat;
@@ -1624,7 +1743,7 @@ ${upcoming}`;
   function duplicate(id) {
     const it = find(id);
     if (!it) return nothing();
-    const c = Object.assign(clone(it), { id: uid(), created: Date.now(), done: false, doneDay: null, doneAt: null, reward: null, penalized: null, title: `${it.title} (copy)` });
+    const c = Object.assign(clone(it), { id: uid2(), created: Date.now(), done: false, doneDay: null, doneAt: null, reward: null, penalized: null, title: `${it.title} (copy)` });
     delete c.updated;
     if (c.repeat) c.hits = {};
     state.items.push(c);
@@ -1651,7 +1770,7 @@ ${upcoming}`;
     const h = id && state.habits.find((x) => x.id === id);
     if (id && !h) return nothing("That habit was deleted on another device");
     if (h) Object.assign(h, { name: name.trim(), perk: perk.trim() });
-    else state.habits.push({ id: uid(), name: name.trim(), perk: perk.trim(), days: [], earned: null });
+    else state.habits.push({ id: uid2(), name: name.trim(), perk: perk.trim(), days: [], earned: null });
     return commit(h ? "Habit saved" : "Habit added");
   }
   function deleteHabit(id) {
@@ -1721,7 +1840,7 @@ ${upcoming}`;
     if (linked) {
       s.resetAt = t;
       s.deleted = { ...state.deleted };
-      for (const r of [...s.items, ...s.habits]) {
+      for (const r of RECORDS.flatMap((k) => s[k])) {
         r.updated = t;
         delete s.deleted[r.id];
       }

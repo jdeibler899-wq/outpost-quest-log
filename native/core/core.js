@@ -521,6 +521,24 @@ export function restore(json, linked) {
   seen = marks();
   return nothing('Backup restored');
 }
+// Copy a backup in beside what's already here. Importing it again changes
+// nothing: records match by id, and points by their log entry.
+export function addBackup(json) {
+  const s = migrate(JSON.parse(json));
+  if (!s) return nothing('That file isn’t an Outpost backup');
+  const t = Date.now(), mine = clone(state);
+  for (const side of [s, mine]) { delete side.resetAt; side.deleted = { ...side.deleted }; }
+  for (const r of RECORDS.flatMap(k => s[k])) delete mine.deleted[r.id];
+  // the side with more progress keeps its totals; the other adds what it earned
+  const [base, other] = (s.stats.xp || 0) > (mine.stats.xp || 0) ? [s, mine] : [mine, s];
+  base.savedAt = Math.max(s.savedAt || 0, mine.savedAt || 0) + 1;
+  const out = migrate(clone(merge(other, base)));
+  out.resetAt = t;   // so the copy already in iCloud can't undo it
+  for (const r of RECORDS.flatMap(k => out[k])) r.updated = t;
+  state = out;
+  rollover(state, now());
+  return commit('Backup added');
+}
 export function reset() {
   const { settings, deleted } = state;
   state = Object.assign(newState(), { settings, gcal: { map: {} }, deleted, resetAt: Date.now() });

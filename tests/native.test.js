@@ -178,3 +178,22 @@ test('a website backup copied into synced apps keeps progress and never doubles'
   core.load(empty); core.mergeRemote(again); core.restore(file, true); core.mergeRemote(again);   // and on a second device
   assert.deepEqual([state().items.map(i => i.title), state().lists.length, state().stats.xp], [['Website'], 1, 900]);
 });
+
+test('adding a website backup keeps what the app has, and never doubles', () => {
+  fresh(); add({ title: 'Website' }); add({ title: 'Site done' }); core.finish(item('Site done').id);
+  const site = state(); site.stats.xp = 900;
+  const file = JSON.stringify(site);
+  fresh(); add({ title: 'Typed on phone' }); add({ title: 'Done on phone' }); core.finish(item('Done on phone').id);
+  const earned = state().stats.xp, cloud = core.dump();
+  const titles = () => state().items.map(i => i.title).sort();
+  const want = ['Done on phone', 'Site done', 'Typed on phone', 'Website'];
+  core.addBackup(file); core.mergeRemote(cloud);
+  assert.deepEqual(titles(), want);
+  assert.equal(state().stats.xp, 900 + earned);
+  const first = core.dump();
+  core.addBackup(file); core.mergeRemote(first);                                   // the same file again
+  core.load(cloud); core.mergeRemote(first); core.addBackup(file); core.mergeRemote(first);   // and on a second device
+  assert.deepEqual(titles(), want);
+  assert.equal(state().stats.xp, 900 + earned);
+  assert.equal(state().log.length, new Set(state().log.map(l => l.id)).size);
+});

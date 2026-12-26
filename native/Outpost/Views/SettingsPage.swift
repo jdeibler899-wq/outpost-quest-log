@@ -79,10 +79,11 @@ struct SettingsPage: View {
         }
         .fileExporter(isPresented: $exporting, document: export, contentType: .json, defaultFilename: export?.name) { _ in }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { read($0) }
-        .alert("Restore backup?", isPresented: $askRestore, presenting: restoring) { r in
-            Button("Restore backup", role: .destructive) { model.restore(r.json) }
+        .alert("Restore this backup?", isPresented: $askRestore, presenting: restoring) { r in
+            Button("Add to what’s here") { model.addBackup(r.json) }
+            Button("Replace everything", role: .destructive) { model.restore(r.json) }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("This replaces everything \(model.synced ? "on all your synced devices" : "here") with the backup (\($0.items) items).") }
+        } message: { r in Text("The backup has \(r.items) items. Replacing removes what’s \(model.synced ? "on all your synced devices" : "here") now.") }
         .alert("Delete everything?", isPresented: $askDelete) {
             Button("Delete everything", role: .destructive) { model.deleteEverything() }
             Button("Cancel", role: .cancel) {}

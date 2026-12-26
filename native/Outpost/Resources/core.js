@@ -22,6 +22,7 @@ var Outpost = (() => {
   var core_exports = {};
   __export(core_exports, {
     acceptBonus: () => acceptBonus,
+    addBackup: () => addBackup,
     addDraft: () => addDraft,
     addEntries: () => addEntries2,
     addList: () => addList2,
@@ -1855,6 +1856,24 @@ ${upcoming}`;
     undoStack = [];
     seen = marks();
     return nothing("Backup restored");
+  }
+  function addBackup(json2) {
+    const s = migrate(JSON.parse(json2));
+    if (!s) return nothing("That file isn’t an Outpost backup");
+    const t = Date.now(), mine = clone(state);
+    for (const side of [s, mine]) {
+      delete side.resetAt;
+      side.deleted = { ...side.deleted };
+    }
+    for (const r of RECORDS.flatMap((k) => s[k])) delete mine.deleted[r.id];
+    const [base, other] = (s.stats.xp || 0) > (mine.stats.xp || 0) ? [s, mine] : [mine, s];
+    base.savedAt = Math.max(s.savedAt || 0, mine.savedAt || 0) + 1;
+    const out = migrate(clone(merge(other, base)));
+    out.resetAt = t;
+    for (const r of RECORDS.flatMap((k) => out[k])) r.updated = t;
+    state = out;
+    rollover(state, now());
+    return commit("Backup added");
   }
   function reset() {
     const { settings, deleted } = state;

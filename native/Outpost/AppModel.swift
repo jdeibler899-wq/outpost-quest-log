@@ -231,6 +231,7 @@ final class AppModel {
     var synced: Bool { account.user != nil || AppConfig.iCloudContainer != nil }
     // a restore on a synced device has to replace the synced copy too, or that copy wins back
     func restore(_ json: String) { change("restore", json, synced) }
+    func addBackup(_ json: String) { change("addBackup", json) }
 
     // MARK: alerts
 

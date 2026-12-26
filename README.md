@@ -1,8 +1,8 @@
 # Outpost quest log: web app v0.17
 
 A quest log for daily life: to-dos, reminders and calendar events in one list,
-with habits and a light game on top. A native iPhone app and an Apple Watch app
-are planned to reuse the same rules.
+with habits and a light game on top. The iPhone and Mac apps in
+[native/](native/README.md) use the same rules. An Apple Watch app is planned.
 
 It works without an account or a server. Sign in to sync between devices.
 
@@ -32,7 +32,7 @@ Data is always saved on the device first, so the app works offline. When you
 sign in, it also syncs to your own Firestore document
 (`users/{your id}/sync/state`). Two devices merge record by record: the newer
 edit of an item wins, deletions stick, and log entries are combined
-(`js/sync.js`, tested in `tests/sync.test.js`). The iPhone and Watch apps will
+(`js/sync.js`, tested in `tests/sync.test.js`). The iPhone and Mac apps
 read and write the same document with the same rules.
 
 One-time setup (about 5 minutes, free Spark plan, no card needed):

@@ -47,6 +47,8 @@ final class AppModel {
     var listID = UserDefaults.standard.string(forKey: "list") { didSet { UserDefaults.standard.set(listID, forKey: "list") } }
 
     let account = GoogleAccount()
+    private(set) var calendarOn = false
+    @ObservationIgnored private var appleCalendar: AppleCalendar
     @ObservationIgnored let alerts = Alerts()
     @ObservationIgnored private let core: Core
     @ObservationIgnored private let file: URL
@@ -65,6 +67,8 @@ final class AppModel {
         let folder = folder ?? URL.applicationSupportDirectory.appending(path: "Outpost")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         file = folder.appending(path: "quests.json")
+        appleCalendar = AppleCalendar(defaults: defaults)
+        calendarOn = appleCalendar.isOn
         engine = SyncEngine(backends: backends ?? Self.backends(account), defaults: defaults)
         engine.client = self
         load()
@@ -327,6 +331,35 @@ final class AppModel {
     func syncNow() async {
         let fine = await engine.sync()
         syncProblem = fine ? nil : account.expired ? "Sign in with Google again to keep syncing." : "Can’t reach your synced quests. Trying again."
+        syncCalendar()
+    }
+
+    // MARK: Apple Calendar
+
+    func setCalendar(_ on: Bool) async {
+        if on, !(await appleCalendar.ask()) {
+            toast = Toast(message: "Allow Outpost to use Calendars in Settings", undo: false)
+            return
+        }
+        appleCalendar.isOn = on
+        calendarOn = on
+        if on { await syncNow() }
+    }
+
+    private func syncCalendar() {
+        guard ready, appleCalendar.isOn, appleCalendar.allowed else { return }
+        struct Plan: Decodable { var writes: [AppleCalendar.Write]; var changed: Bool }
+        guard let input = try? appleCalendar.read(), let plan: Plan = ask("calendarSync", input) else {
+            syncProblem = "Can’t reach Apple Calendar. Trying again."
+            return
+        }
+        let failed = appleCalendar.apply(plan.writes)
+        if !failed.isEmpty { let _: Bool? = ask("calendarForget", failed) }
+        guard plan.changed || !failed.isEmpty else { return }
+        save()
+        refresh()
+        alertsSoon()
+        syncLater()
     }
     private func syncNow(atMost seconds: Double) async {
         let work = Task { await syncNow() }

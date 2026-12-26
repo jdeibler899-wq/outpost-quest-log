@@ -1,3 +1,4 @@
+import EventKit
 import XCTest
 @testable import Outpost
 
@@ -178,4 +179,46 @@ final class OutpostTests: XCTestCase {
     }
 
     func testBuildNamesTheICloudContainer() { XCTAssertEqual(AppConfig.iCloudContainer, "iCloud.com.jdeibler.outpost") }
+
+    /// Runs where Calendar access is already granted:
+    /// `xcrun simctl privacy booted grant calendar com.jdeibler.outpost`
+    func testAppleCalendarBothWays() async throws {
+        try XCTSkipUnless(EKEventStore.authorizationStatus(for: .event) == .fullAccess, "no Calendar access")
+        let m = model(), title = "Check \(UUID().uuidString.prefix(6))"
+        m.add("\(title) tomorrow 3pm", [])
+        await m.setCalendar(true)
+        let store = EKEventStore()
+        func events() -> [EKEvent] {
+            store.reset()
+            return store.events(matching: store.predicateForEvents(withStart: .now, end: .now.addingTimeInterval(14 * 86400), calendars: nil)).filter { $0.title.hasPrefix(title) }
+        }
+        XCTAssertEqual(events().count, 1)
+        let stamp = events()[0].lastModifiedDate
+        await m.syncNow(); await m.syncNow()
+        XCTAssertEqual(events().count, 1, "no doubles")
+        XCTAssertEqual(events()[0].lastModifiedDate, stamp, "nothing rewritten when nothing changed")
+
+        let event = events()[0]
+        event.title = "\(title) moved"
+        event.startDate = event.startDate.addingTimeInterval(86400)
+        event.endDate = event.endDate.addingTimeInterval(86400)
+        try store.save(event, span: .thisEvent)
+        await m.syncNow()
+        let quests = m.upcoming().flatMap(\.quests).filter { $0.title.hasPrefix(title) }
+        XCTAssertEqual(quests.map(\.title), ["\(title) moved"])
+        XCTAssertEqual(events().count, 1)
+
+        try store.remove(events()[0], span: .thisEvent)
+        await m.syncNow()
+        XCTAssertEqual(m.upcoming().flatMap(\.quests).filter { $0.title.hasPrefix(title) }.count, 0, "removed in Calendar")
+        XCTAssertEqual(events().count, 0)
+
+        // removing a whole calendar must not remove the quests in it
+        m.add("\(title) kept tomorrow 4pm", [])
+        await m.syncNow()
+        let main = try XCTUnwrap(events().first?.calendar)
+        try store.removeCalendar(main, commit: true)
+        await m.syncNow(); await m.syncNow()
+        XCTAssertEqual(m.upcoming().flatMap(\.quests).filter { $0.title.hasPrefix(title) }.count, 1, "kept")
+    }
 }

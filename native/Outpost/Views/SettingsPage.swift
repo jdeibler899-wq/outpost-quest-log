@@ -52,9 +52,15 @@ struct SettingsPage: View {
                 }
             }
             Columns {
-                // no Google row in a build that has no way to sign in
-                if AppConfig.googleClientID != nil {
-                    section("Accounts") {
+                section("Accounts") {
+                    row("Apple Calendar") {
+                        Toggle("Apple Calendar", isOn: Binding(get: { model.calendarOn }, set: { on in Task { await model.setCalendar(on) } }))
+                            .toggleStyle(OutpostSwitch()).accessibilityLabel("Apple Calendar")
+                    }
+                    .help("Dated quests appear in Apple Calendar, and changes there come back")
+                    // no Google row in a build that has no way to sign in
+                    if AppConfig.googleClientID != nil {
+                        Rule()
                         row(model.account.user?.email.nonEmpty ?? "Google", logo: "logo-google") {
                             if model.account.user == nil {
                                 Button("Sign in with Google", action: signIn).disabled(signingIn).help("Keeps your quests the same here, on the website and on your other devices")
@@ -63,11 +69,10 @@ struct SettingsPage: View {
                                 Button("Sign out") { model.signOut() }
                             }
                         }
-                        if let problem = model.syncProblem { Text(problem).foregroundStyle(theme.main).padding(.bottom, 12) }
                     }
+                    if let problem = model.syncProblem { Text(problem).foregroundStyle(theme.main).padding(.bottom, 12) }
                 }
                 section("Your data") {
-                    if AppConfig.googleClientID == nil, let problem = model.syncProblem { Text(problem).foregroundStyle(theme.main).padding(.bottom, 12) }
                     row("Backup") {
                         Button("Save backup") { if let b = model.backup() { export = BackupFile(name: b.name, text: b.json); exporting = true } }
                         Button("Restore backup") { importing = true }

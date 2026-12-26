@@ -10,6 +10,7 @@
 // native/Outpost/Resources/core.js with `npm run build:native`.
 
 import './url.js';
+import { calendarPlan } from './applecal.js';
 import { dayKey, addDays, fromKey, fmtDay, fmtTime, fmtHour, dowName, pad } from '../../js/dates.js';
 import { sortInput, parseChunk } from '../../js/parser.js';
 import { RULES, TYPES, DEFAULT_REGIONS, newState, levelInfo, missCost, complete, habitCheck, fortify, rollover, weekReport, weekSummaryText, today, isOverdue, pickBonus, areaName, itemsOn, reschedule, comingUp } from '../../js/game.js';
@@ -538,6 +539,20 @@ export function addBackup(json) {
   state = out;
   rollover(state, now());
   return commit('Backup added');
+}
+// Calendar changes come in like a sync, so they stay out of Undo.
+export function calendarSync(input) {
+  const was = essence(state);
+  const writes = calendarPlan(state, { ...input, today: tday() }, d => newItem({ region: state.settings.regions[0].id, ...d }));
+  const changed = essence(state) !== was;
+  if (changed) { pickBonus(state, tday()); keep(); seen = marks(); }
+  return { writes, changed };
+}
+// An event that couldn't be written is tried again next time.
+export function calendarForget(ids) {
+  for (const id of ids) delete state.acal?.map?.[id];
+  keep();
+  return true;
 }
 export function reset() {
   const { settings, deleted } = state;

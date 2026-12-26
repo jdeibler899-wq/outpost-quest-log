@@ -1,269 +1,103 @@
 <!DOCTYPE html>
-<html lang="en" data-skin="field" data-glow="low" data-scan="off">
+<html lang="en" data-theme="field">
 <head>
 <meta charset="utf-8">
 <title>Outpost quest log</title>
-<meta name="claude:search" content="A retro green-screen life organizer that turns to-dos, reminders and calendar events into a game with main quests, side quests, XP, levels, a happiness score and a threat meter. You type or speak things into quick capture and it sorts them on the device. It has a calendar, a weekly report you can paste into a chat, and five terminal color themes.">
+<meta name="claude:search" content="A quest log for daily life. To-dos, reminders and calendar events sit in one list for today, with main quests in red and side quests in blue. A calendar shows a day, three days, a week or a month by the hour. Habits, happiness, level, threat and scrip have their own page.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#F2F0E9">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Outpost">
+<script>try { document.documentElement.dataset.theme = localStorage.getItem('outpost-theme') || 'field'; } catch {}</script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/themes.css">
 <link rel="stylesheet" href="css/app.css">
-<link rel="stylesheet" href="css/fx.css">
-<link rel="stylesheet" href="css/field.css">
-<link rel="stylesheet" href="css/inbox.css">
-<link rel="stylesheet" href="css/layout.css">
-<link rel="stylesheet" href="css/home.css">
-<link rel="stylesheet" href="css/dash.css">
 </head>
 <body>
 <div id="app">
-  <div class="band" aria-hidden="true"></div>
-  <div class="ticker" id="ticker" aria-label="Outpost radio"><b>RADIO</b><div class="rail"><span></span></div><div class="sig" aria-hidden="true"><i></i><i></i><i></i><i></i></div></div>
+  <header class="top">
+    <h1 id="title"></h1>
+    <nav class="tabs" aria-label="Pages">
+      <a href="#today" data-tab="today"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h2M4 12h2M4 18h2M10 6h10M10 12h10M10 18h10"/></svg>Today</a>
+      <a href="#calendar" data-tab="calendar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/></svg>Calendar</a>
+      <a href="#progress" data-tab="progress"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V4M19 20v-6"/></svg>Progress</a>
+      <a href="#settings" data-tab="settings"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M13 4v6M7 14v6"/></svg>Settings</a>
+    </nav>
+  </header>
 
-  <!-- STAT -->
-  <section class="screen" id="s-stat" data-tab="stat">
-    <header class="top hud-top">
-      <div class="row hd-title" style="justify-content:flex-start;gap:14px"><div class="ring" id="ring"></div><div><h1>Today</h1><div class="sub" id="stat-date"></div></div></div>
-      <div class="glance hd-glance" id="glance" aria-label="Today at a glance"></div>
-    </header>
-    <main class="cols c-stat">
-      <div class="col">
-      <div class="qa">
-        <div class="qa-in"><span aria-hidden="true">+</span><input type="text" id="qa" autocomplete="off" aria-label="Quick add" placeholder="Add anything… try “dinner with sam today 7”"><button type="button" class="btn pri" id="qa-go">Add</button></div>
-        <div class="qa-chips" id="qa-chips" aria-live="polite"></div>
-      </div>
-      <div id="main-wrap">
-        <div class="row lbl" style="margin-bottom:8px"><span id="main-head">Today · by time</span><span id="main-sub"></span></div>
-        <div class="list" id="main-list"></div>
-      </div>
-      </div>
+  <main class="page" id="p-today" data-tab="today">
+    <form class="add" id="qa-form">
+      <input type="text" id="qa" autocomplete="off" aria-label="Add a quest" placeholder="Dinner with Sam today 7">
+      <button class="btn icon hide" id="mic" type="button" aria-pressed="false" aria-label="Speak" title="Speak"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v11H9zM5 11v2a7 7 0 0 0 14 0v-2M12 20v2"/></svg></button>
+      <button class="btn pri">Add quest</button>
+    </form>
+    <div id="qa-preview" class="hide"></div>
+    <div id="list"></div>
+    <div id="inbox" class="hide"></div>
+    <div id="undated"></div>
+  </main>
 
-      <div class="col">
-      <div id="inbox-card" class="hide inbox-area"></div>
-      <div id="soon-wrap">
-        <div class="row lbl" style="margin-bottom:8px"><span>Coming up · next 7 days</span><span id="soon-count"></span></div>
-        <div class="list" id="soon-list"></div>
-      </div>
-      </div>
-
-      <div class="col">
-      <div id="side-wrap">
-        <div class="row lbl" style="margin-bottom:8px"><span>Side quests and no date</span><span id="side-count"></span></div>
-        <div class="list" id="side-list"></div>
-      </div>
-      <div id="done-wrap">
-        <div class="row lbl" style="margin-bottom:8px"><span>Done today</span><span id="done-count"></span></div>
-        <div class="donelist" id="done-list"></div>
-      </div>
-      <div id="reg-wrap">
-        <div class="row lbl" style="margin-bottom:8px"><span>This week by region</span><a href="#data" class="lbl" style="text-decoration:none">Report →</a></div>
-        <div class="regbars" id="reg-bars"></div>
-      </div>
-      </div>
-    </main>
-  </section>
-
-  <!-- ADD -->
-  <section class="screen" id="s-add" data-tab="add">
-    <header class="top"><div><h1>Quick capture</h1><div class="sub">Drop it in. The sorter files it.</div></div></header>
-    <main class="cols c-add">
-      <div class="col">
-      <textarea id="cap-text" aria-label="Things to capture" placeholder="dentist thurs 3pm, call mom sunday morning, send report by fri 5, maybe look at a standing desk"></textarea>
-      <div class="cap-files" id="cap-files"></div>
-      <div class="btns">
-        <label class="btn out attach" id="cap-attach-l"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5l-8.2 8.2a5 5 0 01-7-7L13.5 4a3.4 3.4 0 014.8 4.8l-8.6 8.6a1.8 1.8 0 01-2.5-2.5l7.7-7.7"/></svg>Attach<input type="file" id="cap-attach" multiple class="hide"></label>
-        <button class="btn mic hide" id="mic" type="button">Voice</button>
-        <button class="btn" id="cap-manual" type="button">Add one by hand</button>
-        <span style="flex:1"></span>
-        <button class="btn pri" id="sort" type="button">Sort</button>
-      </div>
-      <details class="box cap-opts" id="cap-opts">
-        <summary class="lbl">More options <span class="meta" id="cap-opts-sum" style="margin:0 0 0 6px"></span></summary>
-        <p class="meta" style="margin:8px 0 10px">Leave any of these on Auto and the sorter decides. Whatever you set applies to everything in this capture.</p>
-        <div class="grid2">
-          <label class="f"><span class="lbl">Type</span><select id="co-type"><option value="">Auto</option></select></label>
-          <label class="f"><span class="lbl">Region</span><select id="co-region"><option value="">Auto</option></select></label>
-          <label class="f"><span class="lbl">Date</span><input type="date" id="co-date"></label>
-          <label class="f"><span class="lbl">Time</span><input type="time" id="co-time"></label>
-          <label class="f"><span class="lbl">Alert</span><select id="co-alert"></select></label>
-          <label class="f"><span class="lbl">Place</span><input type="text" id="co-place" placeholder="Optional" autocomplete="off"></label>
-        </div>
-        <label class="f"><span class="lbl">Link buttons</span><textarea id="co-links" rows="2" placeholder="One per line: a URL, or Label | URL"></textarea></label>
-        <div class="chips-row"><button type="button" class="btn out sm" data-preset="Claude">+ Claude</button><button type="button" class="btn out sm" data-preset="Notion">+ Notion</button><button type="button" class="btn sm" id="co-clear">Reset options</button></div>
-      </details>
-      <div class="m-last">
-        <div class="row lbl" style="margin-bottom:8px"><span>Needs review</span><span id="review-count"></span></div>
-        <div class="list" id="review-list"></div>
-      </div>
-      </div>
-      <div class="col">
-      <div class="empty d-only" id="drafts-empty">Sorted items show up here for a quick check before you file them. Tip: press Ctrl+Enter to sort.</div>
-      <div id="drafts-wrap" class="hide">
-        <div class="row lbl" style="margin-bottom:8px"><span id="drafts-head"></span><span>Sorted on this device</span></div>
-        <div class="list" id="drafts"></div>
-        <div class="btns" style="margin-top:12px">
-          <button class="btn pri wide" id="confirm-all" type="button">Confirm all</button>
-          <button class="btn wide" id="discard" type="button" style="flex:0 0 110px">Clear</button>
-        </div>
-      </div>
-      </div>
-    </main>
-  </section>
-
-  <!-- CAL -->
-  <section class="screen" id="s-cal" data-tab="cal">
-    <header class="top">
-      <div><h1 id="cal-title"></h1><div class="sub" id="cal-sub"></div></div>
-      <div class="btns" style="flex-wrap:nowrap">
-        <button class="btn on" id="v-week" type="button">Week</button>
-        <button class="btn" id="v-month" type="button">Month</button>
-      </div>
-    </header>
-    <main class="c-cal">
-      <div class="row cal-nav">
-        <button class="btn" id="cal-prev" type="button" aria-label="Previous">◀</button>
+  <main class="page" id="p-calendar" data-tab="calendar">
+    <div class="bar">
+      <div class="seg" id="cal-views" role="group" aria-label="Days shown"></div>
+      <div class="steps">
+        <button class="btn icon" id="cal-prev" type="button" aria-label="Previous"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
         <button class="btn" id="cal-today" type="button">Today</button>
-        <button class="btn" id="cal-next" type="button" aria-label="Next">▶</button>
+        <button class="btn icon" id="cal-next" type="button" aria-label="Next"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
       </div>
-      <div class="week" id="cal-grid"></div>
-      <div>
-        <div class="row lbl" style="margin-bottom:8px"><span id="ag-head"></span><span id="ag-count"></span></div>
-        <div class="list" id="agenda"></div>
-      </div>
-    </main>
-  </section>
+      <button class="btn pri" id="cal-add" type="button">Add quest</button>
+    </div>
+    <div class="cal" id="cal"><div id="cal-grid"></div><aside id="cal-side"></aside></div>
+  </main>
 
-  <!-- DATA -->
-  <section class="screen" id="s-data" data-tab="data">
-    <header class="top"><div><h1>Weekly report</h1><div class="sub" id="rep-sub"></div></div></header>
-    <main class="c-data">
-      <!-- The game layer lives here, off the home screen: rank, level, happiness, threat, scrip, perks, bonus quest. -->
-      <div class="box rep-hud"><div class="lbl" style="margin-bottom:10px">Outpost</div><div class="hud" id="hud" aria-label="Outpost status"></div></div>
-      <div class="box">
-        <div class="row"><div class="lbl">Happiness, day by day</div><div style="font:700 26px var(--head)" id="rep-range"></div></div>
-        <div class="bars" id="rep-bars"></div>
-      </div>
-      <div class="stat3">
-        <div class="box"><b id="rep-main"></b><span>main quests</span></div>
-        <div class="box"><b id="rep-xp"></b><span>XP earned</span></div>
-        <div class="box"><b id="rep-thr"></b><span>threat now</span></div>
-      </div>
-      <div class="box">
-        <div class="lbl" style="margin-bottom:10px">Regions</div>
-        <div class="list" id="rep-regions" style="gap:10px"></div>
-      </div>
-      <div class="box track">
-        <div class="row" style="margin-bottom:10px"><div class="lbl">Repeating tasks and habits</div><div class="hkey" aria-hidden="true"><i class="done"></i>done <i class="miss"></i>missed <i class="off"></i>off</div></div>
-        <div class="list" id="track-list" style="gap:14px"></div>
-      </div>
-      <div class="box hot">
-        <div class="lbl" style="margin-bottom:6px;color:var(--c)">Week note</div>
-        <div class="note" id="rep-note"></div>
-        <div class="btns" style="margin-top:12px">
-          <button class="btn pri wide" id="plan" type="button">Plan next week</button>
-          <button class="btn wide" id="copy-sum" type="button" style="flex:0 0 120px">Copy</button>
+  <main class="page" id="p-progress" data-tab="progress"></main>
+
+  <main class="page" id="p-settings" data-tab="settings">
+    <section>
+      <h2>Theme</h2>
+      <div class="themes" id="themes"></div>
+    </section>
+    <div class="cols">
+      <section>
+        <h2>General</h2>
+        <div class="rows">
+          <label class="set"><span>Alerts</span><select id="s-alerts"></select></label>
+          <p class="err hide" id="alerts-err"></p>
+          <label class="set"><span title="Main quests still open at this time count as missed">Day ends at</span><select id="s-end"></select></label>
+          <div class="set"><span id="l-sound">Sound</span><button class="switch" type="button" role="switch" id="s-sound" aria-labelledby="l-sound"></button></div>
+          <div class="set"><span id="l-haptics">Vibration</span><button class="switch" type="button" role="switch" id="s-haptics" aria-labelledby="l-haptics"></button></div>
         </div>
-        <div class="meta" style="margin-top:8px">Copies your week with a planning request. Paste it into a Claude chat: <a href="https://claude.ai/new" target="_blank" rel="noopener" style="color:var(--c)">claude.ai/new</a>. Uses your normal Claude plan, no API costs.</div>
-      </div>
-    </main>
-  </section>
-
-  <!-- SETUP -->
-  <section class="screen" id="s-setup" data-tab="setup">
-    <header class="top"><div><h1>Settings</h1><div class="sub" id="setup-sub">Pick a section</div></div></header>
-    <main class="c-setup" id="setup-main">
-      <nav class="smenu" aria-label="Settings sections" id="smenu"></nav>
-      <div class="spanel">
-        <button type="button" class="btn sback" data-act="setup-back">← All settings</button>
-
-        <section class="sec" data-sec="look">
-          <h2 class="sh">Look and feel</h2>
-          <div class="lbl">Color</div>
-          <div class="list" id="themes"></div>
-          <div class="lbl">Effects</div>
-          <div class="toggles">
-            <div><span>Scanlines</span><button class="pill" id="t-scan" type="button"></button></div>
-            <div><span>Screen glow</span><button class="pill" id="t-glow" type="button"></button></div>
-            <div><span>Haptics</span><button class="pill" id="t-hap" type="button"></button></div>
-            <div><span>Sound</span><button class="pill" id="t-snd" type="button"></button></div>
-          </div>
-        </section>
-
-        <section class="sec" data-sec="alerts">
-          <h2 class="sh">Alerts and day</h2>
-          <div class="toggles">
-            <div><span>Alerts</span><button class="pill" id="t-notify" type="button"></button></div>
-            <div><span>Alert me</span><select id="t-lead" aria-label="Default alert time"></select></div>
-            <p class="meta" id="notify-hint" style="margin:2px 0 8px"></p>
-            <div><span>Day ends at</span><select id="t-end" aria-label="Day ends at"></select></div>
-          </div>
-        </section>
-
-        <section class="sec" data-sec="regions">
-          <h2 class="sh">Regions</h2>
-          <div class="list" id="regions"></div>
-        </section>
-
-        <section class="sec" data-sec="sync">
-          <h2 class="sh">Sync and Claude</h2>
-          <div class="lbl">Sync across devices</div>
-          <div class="box" id="sync-box"></div>
-          <div class="lbl">Claude access</div>
-          <div class="box" id="claude-box"></div>
-        </section>
-
-        <section class="sec" data-sec="calendar">
-          <h2 class="sh">Calendar</h2>
-          <div class="box">
-            <div class="row" style="padding:6px 0"><div><div class="ttl">Quest feed (.ics)</div><div class="meta">Download your quests to add to any calendar app.</div></div><button class="btn out" id="ics-out" type="button">Export</button></div>
-            <div class="row" style="padding:6px 0"><div><div class="ttl">Import from Google or Apple</div><div class="meta">Pick an .ics file. Events show up on the calendar.</div></div><label class="btn out" style="display:inline-flex;align-items:center">Import .ics<input type="file" id="ics-in" accept=".ics,text/calendar" class="hide"></label></div>
-            <div class="meta" style="margin-top:8px">Apple Calendar sync comes with the iPhone app.</div>
-          </div>
-          <div class="lbl">Google Calendar (live, two-way)</div>
-          <div class="box" id="gcal-box"></div>
-        </section>
-
-        <section class="sec" data-sec="data">
-          <h2 class="sh">Your data</h2>
-          <div class="box">
-            <div class="meta" id="save-note" style="margin:0 0 10px"></div>
-            <div class="btns">
-              <button class="btn out" id="exp" type="button">Back up</button>
-              <label class="btn out" style="display:inline-flex;align-items:center">Restore<input type="file" id="imp" accept=".json,application/json" class="hide"></label>
-              <button class="btn" id="demo" type="button">Load sample week</button>
-              <button class="btn" id="reset" type="button">Reset</button>
-            </div>
-          </div>
-        </section>
-
-        <section class="sec" data-sec="rules">
-          <h2 class="sh">How scoring works</h2>
-          <div class="box"><div class="note" style="font-size:13px" id="rules-text"></div></div>
-        </section>
-      </div>
-    </main>
-  </section>
-
-  <nav class="tabs dock" aria-label="Screens">
-    <div class="brand d-only">Outpost<small id="brand-sub">QUEST LOG v0.16</small></div>
-    <a href="#stat" data-go="stat"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="3.5"/><path d="M5 20c0-4 3-6.5 7-6.5s7 2.5 7 6.5"/></svg><span>Today</span></a>
-    <a href="#add" data-go="add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v10M7 12h10"/><rect x="3" y="3" width="18" height="18"/></svg><span>Capture</span></a>
-    <a href="#cal" data-go="cal"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Calendar</span></a>
-    <a href="#data" data-go="data"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Report</span></a>
-    <a href="#setup" data-go="setup"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg><span>Settings</span></a>
-    <div class="radar" id="radar"></div>
-    <div class="dock-hint" aria-hidden="true"><kbd>⌥</kbd><kbd>⌘</kbd><kbd>←</kbd><kbd>→</kbd></div>
-  </nav>
+      </section>
+      <section>
+        <h2>Areas</h2>
+        <div class="areas" id="areas"></div>
+      </section>
+      <section>
+        <h2>Accounts</h2>
+        <div class="rows">
+          <div id="sync-box"></div>
+          <div id="gcal-box"></div>
+          <div id="claude-box"></div>
+        </div>
+      </section>
+      <section>
+        <h2>Your data</h2>
+        <div class="rows">
+          <div class="set"><span>Backup</span><div class="btns"><button class="btn" id="exp" type="button">Download backup</button><label class="btn file">Restore backup<input type="file" id="imp" accept=".json,application/json"></label></div></div>
+          <div class="set"><span>Calendar file</span><div class="btns"><button class="btn" id="ics-out" type="button">Download calendar</button><label class="btn file">Import calendar<input type="file" id="ics-in" accept=".ics,text/calendar"></label></div></div>
+          <div class="set"><span>All quests and habits</span><button class="btn danger" id="reset" type="button">Delete everything</button></div>
+        </div>
+      </section>
+    </div>
+  </main>
 </div>
 
-<dialog id="sheet"><form id="sheet-form" method="dialog"></form></dialog>
+<dialog id="sheet"></dialog>
 <div id="toast" role="status" aria-live="polite"></div>
 
 <script type="module" src="js/app.js"></script>

@@ -1,0 +1,52 @@
+/* Color themes. Each one only sets these variables, so every screen follows.
+   --main and --side are quest colors used as text; --main-fill and --side-fill
+   are calendar blocks with white text. The --next-* set is the next-up row.
+   Any element can carry data-theme, which is how Settings draws its samples. */
+:root,[data-theme=field]{color-scheme:light;
+  --bg:#F2F0E9;--ink:#16201A;--muted:#4F5A54;--soft:#E4E0D4;--soft-hi:#D9D4C5;--line:#838A84;--rule:#D9D4C5;--sheet:#FBFAF6;
+  --acc:#1B6B44;--on-acc:#fff;--main:#B3261E;--side:#1F5FBF;--main-fill:#B3261E;--side-fill:#1F5FBF;
+  --block:#DCD7C8;--block-done:#E9E6DB;--next:#16201A;--next-ink:#fff;--next-muted:#C3CAC5;--next-main:#FFB4AB;--next-side:#A8C7FA}
+[data-theme=field-desert]{color-scheme:light;
+  --bg:#F6EEDF;--ink:#2A1D12;--muted:#665240;--soft:#EADDC6;--soft-hi:#DFCFB3;--line:#978369;--rule:#E0D0B5;--sheet:#FDF8EE;
+  --acc:#8F4210;--on-acc:#fff;--main:#AD231C;--side:#1D58B0;--main-fill:#AD231C;--side-fill:#1D58B0;
+  --block:#E2D2B6;--block-done:#EFE4CF;--next:#3A2414;--next-ink:#fff;--next-muted:#DCC9B6;--next-main:#FFB8AE;--next-side:#B0CCFB}
+[data-theme=field-coast]{color-scheme:light;
+  --bg:#EDF3F6;--ink:#10212B;--muted:#465A66;--soft:#DAE6EC;--soft-hi:#CADAE2;--line:#778B96;--rule:#CFDDE4;--sheet:#FAFCFD;
+  --acc:#0B6470;--on-acc:#fff;--main:#B3261E;--side:#1B57B3;--main-fill:#B3261E;--side-fill:#1B57B3;
+  --block:#CFDEE6;--block-done:#E0EAEF;--next:#0E3342;--next-ink:#fff;--next-muted:#BCD0DA;--next-main:#FFB8AE;--next-side:#ADCBFB}
+[data-theme=field-berry]{color-scheme:light;
+  --bg:#F8F0F3;--ink:#2B1420;--muted:#674F5B;--soft:#EEDEE5;--soft-hi:#E4CED8;--line:#9C8490;--rule:#E6D3DC;--sheet:#FEFAFC;
+  --acc:#94245A;--on-acc:#fff;--main:#B3261E;--side:#1F5ABA;--main-fill:#B3261E;--side-fill:#1F5ABA;
+  --block:#E7D2DC;--block-done:#F1E4EA;--next:#3E1529;--next-ink:#fff;--next-muted:#DFC3D1;--next-main:#FFB8AE;--next-side:#B2CCFB}
+[data-theme=field-moss]{color-scheme:light;
+  --bg:#EEF0E2;--ink:#1D2413;--muted:#515A41;--soft:#DFE3CC;--soft-hi:#D1D7B8;--line:#818970;--rule:#D5DABF;--sheet:#FAFBF3;
+  --acc:#4A6614;--on-acc:#fff;--main:#AB241D;--side:#1D59B3;--main-fill:#AB241D;--side-fill:#1D59B3;
+  --block:#D5DBBD;--block-done:#E5E9D5;--next:#29351A;--next-ink:#fff;--next-muted:#CBD4B6;--next-main:#FFB8AE;--next-side:#B0CCFB}
+[data-theme=field-night]{color-scheme:dark;
+  --bg:#0F1411;--ink:#E9EEEA;--muted:#A2AEA6;--soft:#212A24;--soft-hi:#2C3730;--line:#6C7A71;--rule:#27312B;--sheet:#171E1A;
+  --acc:#6FD69A;--on-acc:#08170E;--main:#FF9C91;--side:#9CC0FA;--main-fill:#A62B22;--side-fill:#2558A8;
+  --block:#2D3831;--block-done:#1B231E;--next:#E9EEEA;--next-ink:#101612;--next-muted:#4A564E;--next-main:#A8221A;--next-side:#1B55AE}
+[data-theme=field-bunker]{color-scheme:dark;
+  --bg:#0D1526;--ink:#EAF0FB;--muted:#A3B1CC;--soft:#1C2843;--soft-hi:#273655;--line:#6A7A9A;--rule:#22304E;--sheet:#131D33;
+  --acc:#F2C230;--on-acc:#1C1500;--main:#FF9F95;--side:#9FC3FF;--main-fill:#A62B22;--side-fill:#2A5CB4;
+  --block:#2A3857;--block-done:#18233B;--next:#F2C230;--next-ink:#1C1500;--next-muted:#4A3B08;--next-main:#8E120B;--next-side:#0F3F8C}
+[data-theme=green]{color-scheme:dark;
+  --bg:#050D08;--ink:#7DF5AA;--muted:#4FBF7E;--soft:#0F2618;--soft-hi:#173822;--line:#37895A;--rule:#123020;--sheet:#08150D;
+  --acc:#35FF85;--on-acc:#00210D;--main:#FF9D92;--side:#96C4FF;--main-fill:#9C2820;--side-fill:#2456A3;
+  --block:#16402A;--block-done:#0C2015;--next:#35FF85;--next-ink:#00210D;--next-muted:#034A20;--next-main:#7A0D07;--next-side:#0A3474}
+[data-theme=amber]{color-scheme:dark;
+  --bg:#110B03;--ink:#FFCB7A;--muted:#CC9849;--soft:#2A1C09;--soft-hi:#3B2810;--line:#94692C;--rule:#33230C;--sheet:#1A1206;
+  --acc:#FFB43A;--on-acc:#241500;--main:#FF9F95;--side:#A0C6FF;--main-fill:#9C2820;--side-fill:#2456A3;
+  --block:#45300F;--block-done:#22170A;--next:#FFB43A;--next-ink:#241500;--next-muted:#573700;--next-main:#810E08;--next-side:#0C3678}
+[data-theme=ice]{color-scheme:dark;
+  --bg:#040D13;--ink:#A5E3FF;--muted:#6BADCB;--soft:#0D2432;--soft-hi:#143447;--line:#3D7F9E;--rule:#112C3D;--sheet:#07151E;
+  --acc:#4CC9FF;--on-acc:#001C29;--main:#FF9F95;--side:#A3BFFF;--main-fill:#9C2820;--side-fill:#2B53AE;
+  --block:#163D52;--block-done:#0B1F2B;--next:#4CC9FF;--next-ink:#001C29;--next-muted:#063F57;--next-main:#7D0D07;--next-side:#10307E}
+[data-theme=magenta]{color-scheme:dark;
+  --bg:#12050E;--ink:#FFB5E9;--muted:#CF80B7;--soft:#2D0F25;--soft-hi:#401735;--line:#96527F;--rule:#36122C;--sheet:#1B0815;
+  --acc:#FF7AD9;--on-acc:#2E0021;--main:#FFA196;--side:#A5C5FF;--main-fill:#9C2820;--side-fill:#2B55AC;
+  --block:#4B1C3E;--block-done:#240C1D;--next:#FF7AD9;--next-ink:#2E0021;--next-muted:#5E0A46;--next-main:#780A05;--next-side:#0D2F73}
+[data-theme=paper]{color-scheme:dark;
+  --bg:#000;--ink:#fff;--muted:#C4C4C4;--soft:#242424;--soft-hi:#333;--line:#8C8C8C;--rule:#2C2C2C;--sheet:#101010;
+  --acc:#fff;--on-acc:#000;--main:#FFA196;--side:#A3C6FF;--main-fill:#A62B22;--side-fill:#2558A8;
+  --block:#3A3A3A;--block-done:#1C1C1C;--next:#fff;--next-ink:#000;--next-muted:#454545;--next-main:#A31B14;--next-side:#1A50A6}

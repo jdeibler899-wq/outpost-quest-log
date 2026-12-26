@@ -33,15 +33,19 @@ export const TYPES = {
   main: 'Main quest', side: 'Side quest', event: 'Event', reminder: 'Reminder', review: 'Needs review',
 };
 
-// Region colors. Work is blue by default; red is kept free so it can be picked for work too.
-export const REGION_COLORS = ['#2F5FD0', '#C8372D', '#1B6B44', '#C2620A', '#7A4FC2', '#0F8C8C', '#B83E7C', '#5B6660'];
 export const DEFAULT_REGIONS = [
   { id: 'work', name: 'The Works', label: 'Work', color: '#2F5FD0' },
   { id: 'home', name: 'Homestead', label: 'Home', color: '#C2620A' },
   { id: 'health', name: 'Med Bay', label: 'Health', color: '#1B6B44' },
   { id: 'people', name: 'Commons', label: 'People', color: '#7A4FC2' },
-  { id: 'self', name: 'Workshop', label: 'Self', color: '#0F8C8C' },
+  { id: 'self', name: 'Workshop', label: 'Personal', color: '#0F8C8C' },
 ];
+// The name to show for an area: the one you chose, or a plain one while it still
+// has its first name. The saved name stays, because Google events carry it.
+export function areaName(r) {
+  const d = DEFAULT_REGIONS.find(x => x.id === r.id);
+  return d && r.name === d.name ? d.label : r.name;
+}
 
 export function newState(now = new Date()) {
   const day = gameDay(now, 4);
@@ -55,7 +59,7 @@ export function newState(now = new Date()) {
     bonus: null,          // {day, itemId, accepted}
     lastDay: day,
     settings: {
-      theme: 'field', scanlines: false, glow: 'low', haptics: true, sound: false,
+      theme: 'field', haptics: true, sound: false,
       dayEnd: 4, regions: DEFAULT_REGIONS.map(r => ({ ...r })), name: '',
       notify: { on: false, lead: 10 },
     },
@@ -174,17 +178,19 @@ function completeOcc(state, it, occ, day, now) {
   return r;
 }
 
-export function habitCheck(state, habitId, now = new Date()) {
+// Tick or untick a habit for today or an earlier day.
+export function habitCheck(state, habitId, now = new Date(), on = null) {
   const h = state.habits.find(x => x.id === habitId);
-  if (!h) return;
   const day = today(state, now);
-  const i = h.days.indexOf(day);
+  on ||= day;
+  if (!h || on > day) return;
+  const i = h.days.indexOf(on);
   if (i >= 0) {
     h.days.splice(i, 1);
     apply(state, day, 'undo', { xp: -RULES.reward.habit.xp, happy: -RULES.reward.habit.happy }, `Undid ${h.name}`);
     if (h.days.length < RULES.perkDays) h.earned = null;
   } else {
-    h.days.push(day);
+    h.days.push(on);
     apply(state, day, 'habit', RULES.reward.habit, h.name);
     if (h.days.length >= RULES.perkDays && !h.earned) {
       h.earned = day;
@@ -280,7 +286,7 @@ export function weekReport(state, now = new Date()) {
 // Plain-text week summary to paste into a Claude chat.
 export function weekSummaryText(state, now = new Date()) {
   const r = weekReport(state, now);
-  const reg = r.regions.filter(x => x.total).map(x => `${x.label} (${x.name}): ${x.done}/${x.total} done`).join('; ') || 'no tracked items';
+  const reg = r.regions.filter(x => x.total).map(x => `${areaName(x)}: ${x.done}/${x.total} done`).join('; ') || 'no tracked items';
   const missList = r.misses.map(m => m.text.replace(/^Missed: /, '')).join(', ') || 'none';
   const upcoming = state.items
     .filter(i => !i.repeat && !i.done && i.date && i.date > r.days[6] && i.date <= addDays(r.days[6], 7))

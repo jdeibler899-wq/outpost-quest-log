@@ -39,12 +39,10 @@ export function parseMapsLink(text, fallbackName = '') {
 // Wire a place text box: "Find in Apple Maps" button plus paste-a-link pinning.
 // onChange({ name, geo }) runs on typing (geo undefined: keep any pin) and when a link is pasted.
 export function attachPlaceBox(input, onChange) {
-  const row = document.createElement('div');
-  row.className = 'pfind';
-  row.innerHTML = `<button type="button" class="btn">Find in Apple Maps</button><span class="meta">Pick the spot there, tap Share, then Copy, and paste it here to pin it.</span>`;
-  (input.closest('label') || input).after(row);
+  const find = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: 'Find in Apple Maps', title: 'In Apple Maps, tap Share, then Copy, and paste it here to save the exact spot' });
+  (input.closest('label') || input).after(find);
   let before = input.value;
-  row.querySelector('button').addEventListener('click', () => {
+  find.addEventListener('click', () => {
     const t = input.value.trim();
     window.open(t ? findUrl(t) : 'https://maps.apple.com/', '_blank', 'noopener');
   });

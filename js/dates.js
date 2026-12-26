@@ -39,7 +39,7 @@ export const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'Jun
 
 export function fmtDay(key) {
   const d = fromKey(key);
-  return `${DOW[d.getDay()]} ${d.getDate()} ${MON[d.getMonth()]}`;
+  return `${DOW[d.getDay()]}, ${MON[d.getMonth()]} ${d.getDate()}`;
 }
 export const dowName = key => DOW[fromKey(key).getDay()];
 

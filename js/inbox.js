@@ -42,7 +42,7 @@ export function visible(doc, local = {}) {
   return { items, bulkKeys };
 }
 
-const fmtTime = iso => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const SHOWN = 4;               // emails listed before "Show more"
 const nextRun = () => {
   // 7 AM and 5 PM Eastern, shown in local time.
   const h = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
@@ -50,7 +50,7 @@ const nextRun = () => {
 };
 
 export function mountInbox(el, { getKey, getFirebase, toast = () => {} }) {
-  let doc = null, unsub = null, ref = null, fb = null, keyNow = null, open = { fyi: false };
+  let doc = null, unsub = null, ref = null, fb = null, keyNow = null, all = false, drawn = null;
 
   async function connect() {
     const key = getKey();
@@ -69,7 +69,7 @@ export function mountInbox(el, { getKey, getFirebase, toast = () => {} }) {
     if (!keys.length) return;
     rememberCleared(keys);
     draw();
-    toast(`${keys.length === 1 ? 'Cleared' : `Cleared ${keys.length}`}. Archived in Gmail at ${nextRun()}`);
+    toast(`${keys.length === 1 ? 'Email' : `${keys.length} emails`} will be archived in Gmail at ${nextRun()}`);
     if (!ref) return;
     try {
       await fb.sdk.runTransaction(fb.db, async tx => {
@@ -82,50 +82,31 @@ export function mountInbox(el, { getKey, getFirebase, toast = () => {} }) {
     } catch (e) { console.warn('inbox clear', e); }
   }
 
-  function row(i) {
-    return `<div class="ib-item ${i.kind === 'action' ? 'act' : ''}" data-key="${esc(i.key)}">
-      <div class="ib-txt">
-        <div class="ib-from">${esc(i.from)}${i.acct ? `<span class="ib-acct">${esc(i.acct)}</span>` : ''}</div>
-        <div class="ib-subj">${esc(i.subject)}</div>
-        ${i.summary ? `<div class="ib-sum">${esc(i.summary)}</div>` : ''}
-      </div>
-      <div class="ib-btns">
-        ${i.url ? `<a class="btn" href="${esc(i.url)}" target="_blank" rel="noopener">Reply</a>` : ''}
-        <button class="btn" type="button" data-ib="clear">Clear</button>
-      </div>
+  const later = () => `title="Archived in Gmail at ${nextRun()}"`;
+  const row = i => `<div class="mail" data-key="${esc(i.key)}">
+      <div class="m-txt"><b>${esc(i.subject)}</b><span class="m-from">${esc(i.from)}</span>${i.summary ? `<p>${esc(i.summary)}</p>` : ''}</div>
+      <div class="btns">${i.url ? `<a class="btn" href="${esc(i.url)}" target="_blank" rel="noopener">Reply</a>` : ''}<button class="btn" type="button" data-ib="clear" ${later()}>Archive</button></div>
     </div>`;
-  }
 
-  function draw() {
-    const key = getKey();
-    if (!key) { el.innerHTML = ''; el.classList.add('hide'); return; }
-    el.classList.remove('hide');
-    const head = (meta = '') => `<div class="row lbl" style="margin-bottom:8px"><span>Inbox</span><span>${meta}</span></div>`;
-    if (!doc || doc.note === 'offline' || doc.note === 'error' || !doc.runAt) {
-      const msg = !doc ? 'Loading your email summary…'
-        : doc.note === 'offline' ? 'Your email summary shows in the web app, not this preview.'
-        : doc.note === 'error' ? 'Couldn’t load the email summary. Check that the latest Firestore rules are published.'
-        : `No summary yet. The first one lands at ${nextRun()}.`;
-      el.innerHTML = head() + `<div class="empty">${esc(msg)}</div>`;
-      return;
-    }
+  // Hidden when there is no summary or nothing left in it.
+  function html() {
+    if (!getKey() || doc?.note === 'offline') return '';
+    const wrap = (body, action = '') => `<section><div class="sec-h"><h2>Email</h2>${action}</div><div class="rows">${body}</div></section>`;
+    if (!doc) return wrap('<div class="mail wait" aria-label="Loading"><i></i><i></i></div>'.repeat(3));
+    if (doc.note === 'error') return wrap('<p class="err">Couldn’t load your email summary. Reload to try again.</p>');
     const { items, bulkKeys } = visible(doc, localCleared());
-    const act = items.filter(i => i.kind === 'action'), fyi = items.filter(i => i.kind !== 'action');
-    const slot = doc.slot === 'evening' ? 'Evening brief' : 'Morning brief';
-    let h = head(`${slot} · ${esc(fmtTime(doc.runAt))}`) + `<div class="box ib">`;
-    if (doc.headline) h += `<div class="ib-head">${esc(doc.headline)}</div>`;
-    if (act.length) h += `<div class="lbl ib-sec">Needs you · ${act.length}</div>` + act.map(row).join('');
-    if (fyi.length) {
-      const shown = open.fyi ? fyi : fyi.slice(0, 3);
-      h += `<div class="lbl ib-sec">Worth a look · ${fyi.length}</div>` + shown.map(row).join('');
-      if (fyi.length > 3) h += `<button class="btn ib-more" type="button" data-ib="more">${open.fyi ? 'Show fewer' : `Show ${fyi.length - 3} more`}</button>`;
-    }
-    if (bulkKeys.length) {
-      h += `<div class="ib-bulk"><div><div class="ib-subj">${bulkKeys.length} promos and updates</div>${doc.bulk?.note ? `<div class="ib-sum">${esc(doc.bulk.note)}</div>` : ''}</div><button class="btn" type="button" data-ib="bulk">Clear all</button></div>`;
-    }
-    if (!act.length && !fyi.length && !bulkKeys.length) h += `<div class="ib-head">Inbox zero. Nothing left from this brief.</div>`;
-    else if (items.length > 1) h += `<button class="btn ib-all" type="button" data-ib="all">Clear everything shown</button>`;
-    el.innerHTML = h + `</div>`;
+    if (!items.length && !bulkKeys.length) return '';
+    const list = [...items.filter(i => i.kind === 'action'), ...items.filter(i => i.kind !== 'action')];
+    const more = list.length > SHOWN + 1;
+    return wrap((all || !more ? list : list.slice(0, SHOWN)).map(row).join('')
+      + (more ? `<button class="btn more" type="button" data-ib="more">Show ${all ? 'less' : 'more'}</button>` : '')
+      + (bulkKeys.length ? `<div class="mail"><div class="m-txt"><b>${bulkKeys.length} promotions and updates</b></div><div class="btns"><button class="btn" type="button" data-ib="bulk" ${later()}>Archive promotions</button></div></div>` : ''),
+      items.length > 1 ? `<button class="btn" type="button" data-ib="all" ${later()}>Archive all</button>` : '');
+  }
+  function draw() {
+    const h = html();
+    if (h === drawn) return;
+    drawn = h; el.innerHTML = h; el.classList.toggle('hide', !h);
   }
 
   el.addEventListener('click', e => {
@@ -136,7 +117,7 @@ export function mountInbox(el, { getKey, getFirebase, toast = () => {} }) {
     if (what === 'clear') clear([b.closest('[data-key]').dataset.key]);
     else if (what === 'bulk') clear(bulkKeys);
     else if (what === 'all') clear([...items.map(i => i.key), ...bulkKeys]);
-    else if (what === 'more') { open.fyi = !open.fyi; draw(); }
+    else if (what === 'more') { all = !all; draw(); }
   });
 
   return { refresh: () => { connect(); draw(); } };

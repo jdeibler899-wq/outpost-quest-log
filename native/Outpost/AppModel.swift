@@ -227,7 +227,10 @@ final class AppModel {
     struct Backup: Decodable { var name: String; var json: String }
     func backup() -> Backup? { ask("backup") }
     func readBackup(_ json: String) -> Int? { struct R: Decodable { var items: Int }; let r: R? = ask("readBackup", json); return r?.items }
-    func restore(_ json: String) { change("restore", json, account.user != nil) }
+    /// Whether changes here reach other devices, through iCloud or a Google sign-in.
+    var synced: Bool { account.user != nil || AppConfig.iCloudContainer != nil }
+    // a restore on a synced device has to replace the synced copy too, or that copy wins back
+    func restore(_ json: String) { change("restore", json, synced) }
 
     // MARK: alerts
 

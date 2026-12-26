@@ -164,3 +164,17 @@ test('signing in for the first time keeps both copies, even after a reset elsewh
   core.mergeRemote(JSON.stringify({ ...theirs, resetAt: Date.now() + 1000 }), true);
   assert.deepEqual(state().items.map(i => i.title).sort(), ['Phone', 'Website']);
 });
+
+test('a website backup copied into synced apps keeps progress and never doubles', () => {
+  fresh(); add({ title: 'Website' }); core.addList('Groceries');
+  const site = state(); site.stats.xp = 900;
+  const file = JSON.stringify(site);
+  fresh(); add({ title: 'Old' }); core.reset();
+  const empty = core.dump();
+  core.restore(file, true); core.mergeRemote(empty);
+  const first = core.dump();
+  core.restore(file, true); core.mergeRemote(first);          // the same file again
+  const again = core.dump();
+  core.load(empty); core.mergeRemote(again); core.restore(file, true); core.mergeRemote(again);   // and on a second device
+  assert.deepEqual([state().items.map(i => i.title), state().lists.length, state().stats.xp], [['Website'], 1, 900]);
+});

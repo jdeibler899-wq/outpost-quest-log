@@ -82,11 +82,11 @@ struct SettingsPage: View {
         .alert("Restore backup?", isPresented: $askRestore, presenting: restoring) { r in
             Button("Restore backup", role: .destructive) { model.restore(r.json) }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("This replaces everything here with the backup (\($0.items) items).") }
+        } message: { Text("This replaces everything \(model.synced ? "on all your synced devices" : "here") with the backup (\($0.items) items).") }
         .alert("Delete everything?", isPresented: $askDelete) {
             Button("Delete everything", role: .destructive) { model.deleteEverything() }
             Button("Cancel", role: .cancel) {}
-        } message: { Text(model.account.user == nil && AppConfig.iCloudContainer == nil ? "This deletes every quest, habit and score on this device." : "This deletes every quest, habit and score on all your synced devices.") }
+        } message: { Text(model.synced ? "This deletes every quest, habit and score on all your synced devices." : "This deletes every quest, habit and score on this device.") }
         .alert("That file isn’t an Outpost backup", isPresented: $badFile) { Button("OK", role: .cancel) {} }
     }
 

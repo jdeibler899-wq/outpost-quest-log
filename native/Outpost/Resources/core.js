@@ -1379,6 +1379,7 @@ ${upcoming}`;
       mine.settingsAt = 0;
       delete mine.resetAt;
       if (mine.savedAt) mine.savedAt = Math.min(mine.savedAt, (theirs.savedAt || 1) - 1);
+      if (theirs.resetAt) for (const k of RECORDS) for (const r of mine[k]) r.updated = Math.max(r.updated || 0, theirs.resetAt + 1);
     }
     const merged = migrate(clone(merge(mine, theirs)));
     adopt(merged);

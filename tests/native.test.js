@@ -156,3 +156,11 @@ test('every page draws', () => {
   assert.ok(core.menuFor(state().items[0].id).moves.length);
   assert.ok(core.settingsView().areas.length === 5);
 });
+
+test('signing in for the first time keeps both copies, even after a reset elsewhere', () => {
+  fresh(); add({ title: 'Website' });
+  const theirs = state();
+  fresh(); add({ title: 'Phone' });
+  core.mergeRemote(JSON.stringify({ ...theirs, resetAt: Date.now() + 1000 }), true);
+  assert.deepEqual(state().items.map(i => i.title).sort(), ['Phone', 'Website']);
+});

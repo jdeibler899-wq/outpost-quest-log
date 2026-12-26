@@ -1,8 +1,8 @@
 # Outpost quest log: web app v0.17
 
 A quest log for daily life: to-dos, reminders and calendar events in one list,
-with habits and a light game on top. A native iPhone app and an Apple Watch app
-are planned to reuse the same rules.
+with habits and a light game on top. The iPhone and Mac apps in
+[native/](native/README.md) use the same rules. An Apple Watch app is planned.
 
 It works without an account or a server. Sign in to sync between devices.
 
@@ -11,14 +11,16 @@ It works without an account or a server. Sign in to sync between devices.
 | Page | What it does |
 |---|---|
 | **Today** | One list in time order: late, today (the next quest is the large row), habits, email, and quests with no date. Click a quest to edit it in place. The add box sorts what you type or say; separate several quests with commas or lines |
-| **Calendar** | Day, 3 days, Week and Month. Blocks sit at their hour; click an empty spot to add a quest there. Late and undated quests sit beside the grid |
+| **Upcoming** | Dated quests in the next 60 days, grouped by day. A repeating quest shows only its next time |
+| **Calendar** | Day, 3 days, Week (today and the six days after) and Month. Blocks sit at their hour; click an empty spot to add a quest there. Late and undated quests sit beside the grid |
+| **Lists** | Groceries and other checklists. Share or copy a list to send it to another app; the iPhone and Mac apps can also add it to Apple Reminders |
 | **Progress** | Happiness, level, threat, scrip and the bonus quest, the habit builder, repeating quests, and "Copy week for Claude" |
 | **Settings** | Twelve color themes, alerts, the time the day ends, sound, vibration, area names, accounts, backup |
 
 - The page, calendar view, day and "Show finished" are in the address, for example `#calendar?view=week&day=2026-12-26`. The old `#stat`, `#add`, `#cal`, `#data` and `#setup` links still work.
 - Main quests are red and side quests are blue everywhere, as in Google Calendar.
 - Right-click or long-press a quest to move, duplicate, change or delete it. Swipe right on a phone to finish it.
-- Keys: 1 to 4 switch pages, N or / starts a quest, Ctrl/Cmd+Z undoes.
+- Keys: 1 to 6 switch pages, N or / starts a quest, Ctrl/Cmd+Z undoes.
 
 ## Design rules
 
@@ -32,7 +34,7 @@ Data is always saved on the device first, so the app works offline. When you
 sign in, it also syncs to your own Firestore document
 (`users/{your id}/sync/state`). Two devices merge record by record: the newer
 edit of an item wins, deletions stick, and log entries are combined
-(`js/sync.js`, tested in `tests/sync.test.js`). The iPhone and Watch apps will
+(`js/sync.js`, tested in `tests/sync.test.js`). The iPhone and Mac apps
 read and write the same document with the same rules.
 
 One-time setup (about 5 minutes, free Spark plan, no card needed):

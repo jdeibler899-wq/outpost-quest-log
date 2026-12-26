@@ -24,7 +24,9 @@
     <h1 id="title"></h1>
     <nav class="tabs" aria-label="Pages">
       <a href="#today" data-tab="today"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h2M4 12h2M4 18h2M10 6h10M10 12h10M10 18h10"/></svg>Today</a>
+      <a href="#upcoming" data-tab="upcoming"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>Upcoming</a>
       <a href="#calendar" data-tab="calendar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/></svg>Calendar</a>
+      <a href="#lists" data-tab="lists"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l2 2 3-4M4 17l2 2 3-4M13 7h7M13 17h7"/></svg>Lists</a>
       <a href="#progress" data-tab="progress"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V4M19 20v-6"/></svg>Progress</a>
       <a href="#settings" data-tab="settings"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M13 4v6M7 14v6"/></svg>Settings</a>
     </nav>
@@ -37,9 +39,15 @@
       <button class="btn pri">Add quest</button>
     </form>
     <div id="qa-preview" class="hide"></div>
+    <button class="btn pri phone-add" id="today-add" type="button">Add quest</button>
     <div id="list"></div>
     <div id="inbox" class="hide"></div>
     <div id="undated"></div>
+  </main>
+
+  <main class="page" id="p-upcoming" data-tab="upcoming">
+    <button class="btn pri page-add" id="up-add" type="button">Add quest</button>
+    <div id="coming"></div>
   </main>
 
   <main class="page" id="p-calendar" data-tab="calendar">
@@ -53,6 +61,19 @@
       <button class="btn pri" id="cal-add" type="button">Add quest</button>
     </div>
     <div class="cal" id="cal"><div id="cal-grid"></div><aside id="cal-side"></aside></div>
+  </main>
+
+  <main class="page" id="p-lists" data-tab="lists">
+    <div class="bar" id="list-bar"><nav class="seg" id="list-tabs" aria-label="Lists"></nav><button class="btn" id="list-new" type="button">New list</button></div>
+    <form class="add" id="list-add">
+      <input type="text" id="list-text" autocomplete="off" aria-label="Item" placeholder="Milk, eggs, bread" enterkeyhint="enter">
+      <button class="btn pri">Add item</button>
+    </form>
+    <form class="add" id="list-first">
+      <input type="text" id="list-name" required maxlength="40" autocomplete="off" aria-label="List name" placeholder="Groceries">
+      <button class="btn pri">Create list</button>
+    </form>
+    <div id="list-body"></div>
   </main>
 
   <main class="page" id="p-progress" data-tab="progress"></main>

@@ -25,10 +25,14 @@ const json = JSON.stringify;
 // `penalized`, which every device works out for itself at the end of the day.
 const content = ({ updated, penalized, ...r }) => json(r);
 
+// The collections that merge record by record.
+export const RECORDS = ['items', 'habits', 'lists', 'listItems'];
+
 // Compare with the last saved copy and stamp what changed.
 export function stamp(prev, next, now = Date.now()) {
   next.deleted ||= {};
-  for (const key of ['items', 'habits']) {
+  for (const key of RECORDS) {
+    next[key] ||= [];
     const before = new Map((prev?.[key] || []).map(r => [r.id, r]));
     const ids = new Set();
     for (const r of next[key]) {
@@ -98,7 +102,7 @@ function mergeGcal(a, b) {
   return { ...a, ...b, map: { ...x?.map, ...y?.map }, ...(y?.last ? { last: y.last } : {}) };
 }
 
-const blank = s => !s.savedAt && !s.items?.length && !s.habits?.length && !s.log?.length;
+const blank = s => !s.savedAt && !s.log?.length && RECORDS.every(k => !s[k]?.length);
 
 // Merge two saved states into one. Neither input is changed.
 export function merge(a, b) {
@@ -116,13 +120,11 @@ export function merge(a, b) {
     // One copy was reset or restored since: only later edits from the other one count.
     const [keep, old, at] = ra > rb ? [older, newer, ra] : [newer, older, rb];
     const fresh = (l = []) => l.filter(r => (r.updated || 0) > at);
-    out.items = mergeRecords(keep.items, fresh(old.items), deleted);
-    out.habits = mergeRecords(keep.habits, fresh(old.habits), deleted);
+    for (const k of RECORDS) out[k] = mergeRecords(keep[k], fresh(old[k]), deleted);
     for (const k of ['resetAt', 'log', 'stats', 'history', 'bonus', 'lastDay', 'gcal']) if (k in keep) out[k] = keep[k]; else delete out[k];
     return out;
   }
-  out.items = mergeRecords(older.items, newer.items, deleted);
-  out.habits = mergeRecords(older.habits, newer.habits, deleted);
+  for (const k of RECORDS) out[k] = mergeRecords(older[k], newer[k], deleted);
   const { log, stats, wrong } = mergeLog(older, newer, out.items, deleted);
   if (wrong.size) out.items = out.items.map(i => wrong.has(i.id) && i.penalized ? { ...i, penalized: null } : i);
   out.log = log; out.stats = stats;

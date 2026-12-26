@@ -1,0 +1,23 @@
+import Foundation
+
+/// Settings that belong to this build. The Firebase values are the same public
+/// ones the website uses (js/firebase-config.js): sign-in and firestore.rules
+/// protect the data, not these.
+enum AppConfig {
+    static let firebaseKey = "AIzaSyDnEyAbGmCZeuS0zq8jqWAIZUBoZvb5N44"
+    static let firebaseProject = "outpost-ec43d"
+
+    /// The iOS client ID from Firebase (native/README.md, "Google sign-in").
+    static let googleClientID = info("OutpostGoogleClientID")
+
+    /// iCloud needs a paid Apple developer account. Until OUTPOST_ICLOUD_CONTAINER
+    /// is set in the project, iCloud stays off and out of sight.
+    static let iCloudContainer = info("OutpostICloudContainer")
+
+    static let refreshTask = "com.jdeibler.outpost.refresh"
+
+    private static func info(_ key: String) -> String? {
+        let value = Bundle.main.object(forInfoDictionaryKey: key) as? String
+        return value?.isEmpty == false ? value : nil
+    }
+}

@@ -53,6 +53,8 @@ export function newState(now = new Date()) {
     v: 1,
     items: [],
     habits: [],
+    lists: [],            // see lists.js
+    listItems: [],
     stats: { happiness: RULES.startHappiness, threat: 0, scrip: 0, xp: 0, missStreak: 0 },
     history: {},          // gameDay -> happiness at day end
     log: [],              // {day, kind, xp, scrip, happy, threat, text}
@@ -137,6 +139,26 @@ export function instance(it, day) {
 }
 export function itemsOn(state, day) {
   return state.items.filter(i => i.type !== 'review' && isOn(i, day)).map(i => instance(i, day));
+}
+
+// What's ahead after `day`, grouped by date: every dated quest that's still
+// open, and the next time each repeating one comes round (within `span` days).
+export function comingUp(state, day, span = 60) {
+  const out = [];
+  for (const it of state.items) {
+    if (it.type === 'review' || !it.date) continue;
+    if (!it.repeat) { if (!it.done && it.date > day) out.push({ day: it.date, it }); continue; }
+    for (let k = addDays(day, 1), i = 0; i < span; k = addDays(k, 1), i++) {
+      if (occursOn(it.repeat, it.date, k) && !it.hits?.[k]) { out.push({ day: k, it: instance(it, k) }); break; }
+    }
+  }
+  out.sort((a, b) => a.day.localeCompare(b.day) || (!a.it.time - !b.it.time) || (a.it.time || '').localeCompare(b.it.time || ''));
+  const days = [];
+  for (const { day: d, it } of out) {
+    if (days.at(-1)?.day !== d) days.push({ day: d, items: [] });
+    days.at(-1).items.push(it);
+  }
+  return days;
 }
 
 // Mark an item done (or undo). Returns the reward applied.

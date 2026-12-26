@@ -177,5 +177,5 @@ final class OutpostTests: XCTestCase {
         XCTAssertTrue(Theme.all.allSatisfy { $0.colors.count >= 20 })
     }
 
-    func testICloudStaysOff() { XCTAssertNil(CloudKitBackend()) }
+    func testBuildNamesTheICloudContainer() { XCTAssertEqual(AppConfig.iCloudContainer, "iCloud.com.jdeibler.outpost") }
 }

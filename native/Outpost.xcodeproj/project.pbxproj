@@ -62,9 +62,11 @@
 		}; name = Release; };
 		0A000000000000000000002A = {isa = XCBuildConfiguration; buildSettings = {
 			ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+			"CODE_SIGN_ENTITLEMENTS[sdk=iphone*]" = "Outpost-iOS.entitlements";
 			"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Outpost-macOS.entitlements";
-			"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
+			"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
 			CODE_SIGN_STYLE = Automatic;
+			DEVELOPMENT_TEAM = 3P8VDND2SM;
 			CURRENT_PROJECT_VERSION = 1;
 			ENABLE_HARDENED_RUNTIME = YES;
 			GENERATE_INFOPLIST_FILE = YES;
@@ -77,15 +79,17 @@
 			"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 			MARKETING_VERSION = 1.0;
 			OUTPOST_GOOGLE_CLIENT_ID = "";
-			OUTPOST_ICLOUD_CONTAINER = "";
+			OUTPOST_ICLOUD_CONTAINER = "iCloud.com.jdeibler.outpost";
 			PRODUCT_BUNDLE_IDENTIFIER = com.jdeibler.outpost;
 			PRODUCT_NAME = Outpost;
 		}; name = Debug; };
 		0A000000000000000000002B = {isa = XCBuildConfiguration; buildSettings = {
 			ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+			"CODE_SIGN_ENTITLEMENTS[sdk=iphone*]" = "Outpost-iOS.entitlements";
 			"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Outpost-macOS.entitlements";
-			"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
+			"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
 			CODE_SIGN_STYLE = Automatic;
+			DEVELOPMENT_TEAM = 3P8VDND2SM;
 			CURRENT_PROJECT_VERSION = 1;
 			ENABLE_HARDENED_RUNTIME = YES;
 			GENERATE_INFOPLIST_FILE = YES;
@@ -98,14 +102,15 @@
 			"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 			MARKETING_VERSION = 1.0;
 			OUTPOST_GOOGLE_CLIENT_ID = "";
-			OUTPOST_ICLOUD_CONTAINER = "";
+			OUTPOST_ICLOUD_CONTAINER = "iCloud.com.jdeibler.outpost";
 			PRODUCT_BUNDLE_IDENTIFIER = com.jdeibler.outpost;
 			PRODUCT_NAME = Outpost;
 		}; name = Release; };
 		0A000000000000000000002C = {isa = XCBuildConfiguration; buildSettings = {
 			BUNDLE_LOADER = "$(TEST_HOST)";
-			"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
+			"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
 			CODE_SIGN_STYLE = Automatic;
+			DEVELOPMENT_TEAM = 3P8VDND2SM;
 			GENERATE_INFOPLIST_FILE = YES;
 			PRODUCT_BUNDLE_IDENTIFIER = com.jdeibler.outpost.tests;
 			PRODUCT_NAME = OutpostTests;
@@ -114,8 +119,9 @@
 		}; name = Debug; };
 		0A000000000000000000002D = {isa = XCBuildConfiguration; buildSettings = {
 			BUNDLE_LOADER = "$(TEST_HOST)";
-			"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
+			"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
 			CODE_SIGN_STYLE = Automatic;
+			DEVELOPMENT_TEAM = 3P8VDND2SM;
 			GENERATE_INFOPLIST_FILE = YES;
 			PRODUCT_BUNDLE_IDENTIFIER = com.jdeibler.outpost.tests;
 			PRODUCT_NAME = OutpostTests;

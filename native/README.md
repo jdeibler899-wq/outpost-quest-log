@@ -29,12 +29,9 @@ Open `Outpost.xcodeproj` in Xcode.
 **iPhone:**
 
 1. In Xcode, Settings, Accounts, add your Apple ID.
-2. Select the Outpost target, Signing & Capabilities, and pick your name as the team.
+2. Select the Outpost target, Signing & Capabilities, and check the team is selected.
 3. Connect the iPhone, pick it at the top of the window, and press Run.
 4. The first time, the iPhone asks for Developer Mode (Settings, Privacy & Security) and for trust (Settings, General, VPN & Device Management).
-
-With a free Apple ID the iPhone app stops opening after 7 days. Press Run again
-to renew it. Your quests stay on the phone.
 
 ## Alerts
 
@@ -62,12 +59,19 @@ brings in a backup from the website.
 
 ## iCloud
 
-The code is in `Outpost/Sync/CloudKitBackend.swift` and stays off. It needs a
-paid Apple developer account. To turn it on:
+On. The apps keep a copy of the quest log in your private iCloud database
+(container `iCloud.com.jdeibler.outpost`), as well as in Firebase once you sign
+in. Both are merged quest by quest, so the same quest is never listed twice.
 
-1. Add the iCloud capability to the target, with CloudKit, and create a container.
-2. Set `OUTPOST_ICLOUD_CONTAINER` in Build Settings to the container's name.
-3. Run the app. It then syncs through iCloud as well as Firebase.
+TestFlight and App Store builds use CloudKit's Production environment. After the
+record type changes, open [CloudKit Console](https://icloud.developer.apple.com),
+pick the container, and press **Deploy Schema Changes**.
+
+## TestFlight
+
+Both apps share one App Store Connect record with the bundle ID
+`com.jdeibler.outpost`. Archive for iOS and for macOS, then upload each. Raise
+`CURRENT_PROJECT_VERSION` for every new upload.
 
 ## Only on the website for now
 

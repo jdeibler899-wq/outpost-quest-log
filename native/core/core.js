@@ -234,6 +234,73 @@ export function toggleEntry(id) {
 export function removeEntry(id) { lists.removeEntry(state, id); return commit('Item deleted'); }
 export function clearChecked(id) { lists.clearChecked(state, id); return commit('Checked items cleared'); }
 
+// ---------- Claude (the Mac app's connector, tools/outpost-claude.mjs) ----------
+// What Claude may see: quests still open or finished this week, and the lists.
+export function claudeSnapshot() {
+  const t = tday(), since = addDays(t, -7);
+  return {
+    today: t,
+    quests: state.items.filter(i => i.type !== 'review' && (!i.done || (i.doneDay || '') >= since))
+      .map(i => ({ id: i.id, title: i.title, type: i.type, date: i.date || null, time: i.time || null, done: !!i.done, notes: i.notes || '', ...(i.repeat ? { repeats: describe(i.repeat, i.date) } : {}) })),
+    lists: lists.listsInOrder(state).map(l => ({ id: l.id, name: l.name, items: lists.entries(state, l.id).map(e => ({ id: e.id, text: e.text, done: !!e.done })) })),
+  };
+}
+const DAY = /^\d{4}-\d{2}-\d{2}$/, CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/, KINDS = ['main', 'side', 'event', 'reminder'];
+function claudeFields(o) {
+  const out = {};
+  if (o.title !== undefined) { if (!String(o.title).trim()) throw new Error('title is empty'); out.title = String(o.title).trim(); }
+  if (o.type !== undefined) { if (!KINDS.includes(o.type)) throw new Error(`type must be one of ${KINDS.join(', ')}`); out.type = o.type; }
+  if (o.date !== undefined) { if (o.date !== null && !(DAY.test(o.date) && dayKey(fromKey(o.date)) === o.date)) throw new Error('date must be a real day, YYYY-MM-DD'); out.date = o.date; }
+  if (o.time !== undefined) { if (o.time !== null && !CLOCK.test(o.time)) throw new Error('time must be HH:MM, 24-hour'); out.time = o.time; }
+  if (o.notes !== undefined) out.notes = String(o.notes);
+  return out;
+}
+function claudeOne(o) {
+  const quest = () => { const it = find(o.id); if (!it) throw new Error('no quest with that id'); return it; };
+  const list = () => {
+    const name = String(o.list || '').trim().toLowerCase(), l = state.lists.find(x => x.id === o.list || x.name.toLowerCase() === name);
+    if (!l) throw new Error('no list with that name');
+    return l;
+  };
+  const entry = () => { const e = state.listItems.find(x => x.id === o.id); if (!e) throw new Error('no list item with that id'); return e; };
+  switch (o.op) {
+    case 'add': {
+      const f = claudeFields(o);
+      if (!f.title) throw new Error('title is missing');
+      const it = newItem({ type: 'side', region: state.settings.regions[0].id, date: null, time: null, ...f });
+      state.items.push(it);
+      return { id: it.id };
+    }
+    case 'update': {
+      const it = quest(), { date, time, ...rest } = claudeFields(o);
+      if (date !== undefined || time !== undefined) reschedule(it, date, time, tday());
+      Object.assign(it, rest);
+      return { id: it.id };
+    }
+    case 'done': { const it = quest(); if (!it.done) complete(state, it.id, now(), it.repeat ? tday() : null); return { id: it.id }; }
+    case 'remove': { const it = quest(); state.items = state.items.filter(i => i !== it); return { id: it.id }; }
+    case 'addList': {
+      const name = String(o.name || '').trim().toLowerCase(), l = state.lists.find(x => x.name.toLowerCase() === name) || lists.addList(state, o.name);
+      if (!l) throw new Error('name is missing');
+      return { id: l.id };
+    }
+    case 'addItems': { const l = list(); if (!lists.addEntries(state, l.id, [].concat(o.items || []).join('\n'))) throw new Error('items are missing'); return { id: l.id }; }
+    case 'checkItem': { const e = entry(); e.done = o.done !== false; return { id: e.id }; }
+    case 'removeItem': { const e = entry(); lists.removeEntry(state, e.id); return { id: e.id }; }
+    default: throw new Error('unknown op');
+  }
+}
+// One request is one step in Undo. A change that fails leaves the others in place.
+export function claudeApply(ops) {
+  const results = (Array.isArray(ops) ? ops : []).slice(0, 100).map(o => {
+    try { return { ok: true, ...claudeOne(o || {}) }; } catch (e) { return { ok: false, error: e.message }; }
+  });
+  const n = results.filter(r => r.ok).length;
+  if (!n) return { results };
+  pickBonus(state, tday());
+  return { results, ...commit(`Claude made ${n === 1 ? 'a change' : `${n} changes`}`) };
+}
+
 const TYPE_ORDER = { main: 0, side: 1, event: 2, reminder: 3 };
 export function calendarView(view, day) {
   const t = tday(), days = viewDays(view, day), n = now(), nowDay = dayKey(n), mins = n.getHours() * 60 + n.getMinutes();

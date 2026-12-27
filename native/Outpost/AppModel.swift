@@ -52,6 +52,7 @@ final class AppModel {
     @ObservationIgnored let alerts = Alerts()
     @ObservationIgnored private let core: Core
     @ObservationIgnored private let file: URL
+    @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private(set) var engine: SyncEngine!
     @ObservationIgnored private var ready = false
     @ObservationIgnored private var syncSoon: Task<Void, Never>?
@@ -67,6 +68,7 @@ final class AppModel {
         let folder = folder ?? URL.applicationSupportDirectory.appending(path: "Outpost")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         file = folder.appending(path: "quests.json")
+        self.defaults = defaults
         appleCalendar = AppleCalendar(defaults: defaults)
         calendarOn = appleCalendar.isOn
         engine = SyncEngine(backends: backends ?? Self.backends(account), defaults: defaults)
@@ -305,6 +307,9 @@ final class AppModel {
     func start() {
         alerts.handle = { [weak self] in await self?.answer($0, $1, $2) }
         alerts.start()
+        #if os(macOS)
+        if defaults.bool(forKey: "claude-link") { setClaude(true) }
+        #endif
     }
 
     /// Called when the app comes to the front and every 20 seconds while it is there.
@@ -333,6 +338,34 @@ final class AppModel {
         syncProblem = fine ? nil : account.expired ? "Sign in with Google again to keep syncing." : "Can’t reach your synced quests. Trying again."
         syncCalendar()
     }
+
+    // MARK: Claude
+
+    #if os(macOS)
+    /// Claude on this Mac may read and change quests (ClaudeLink.swift).
+    private(set) var claudeOn = false
+    @ObservationIgnored private var claude: ClaudeLink?
+
+    func setClaude(_ on: Bool) {
+        defaults.set(on, forKey: "claude-link")
+        claudeOn = on
+        claude?.stop()
+        claude = on ? ClaudeLink(folder: file.deletingLastPathComponent().appending(path: "claude"), model: self) : nil
+    }
+    func claudeSnapshot() -> String? { ready ? try? core.raw("claudeSnapshot", []) : nil }
+    /// `ops` is the JSON list Claude sent; returns the JSON to send back.
+    func claudeApply(_ ops: any Encodable) -> String? {
+        guard ready, let raw = try? core.raw("claudeApply", [ops]) else { return nil }
+        if let outcome = try? JSONDecoder().decode(Outcome.self, from: Data(raw.utf8)) {
+            save()
+            refresh()
+            if let message = outcome.message { toast = Toast(message: message, undo: outcome.undo) }
+            alertsSoon()
+            syncLater()
+        }
+        return raw
+    }
+    #endif
 
     // MARK: Apple Calendar
 

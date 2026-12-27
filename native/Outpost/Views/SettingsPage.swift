@@ -58,6 +58,13 @@ struct SettingsPage: View {
                             .toggleStyle(OutpostSwitch()).accessibilityLabel("Apple Calendar")
                     }
                     .help("Dated quests appear in Apple Calendar, and changes there come back")
+                    #if os(macOS)
+                    Rule()
+                    row("Claude") {
+                        Toggle("Claude", isOn: Binding(get: { model.claudeOn }, set: model.setClaude)).toggleStyle(OutpostSwitch()).accessibilityLabel("Claude")
+                    }
+                    .help("Claude on this Mac can read and change your quests and lists")
+                    #endif
                     // no Google row in a build that has no way to sign in
                     if AppConfig.googleClientID != nil {
                         Rule()

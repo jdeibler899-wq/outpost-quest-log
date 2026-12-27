@@ -77,3 +77,10 @@ Both apps share one App Store Connect record with the bundle ID
 
 Google Calendar, Claude access, attached files, sounds, the voice button, and
 calendar file import and export. Quests that use them keep them when the apps sync.
+
+## Claude
+
+In the Mac app, Settings, turn on **Claude**. Claude on the same Mac can then
+read and change quests and lists with `tools/outpost-claude.mjs` (`read`,
+`change`, or `mcp` for Claude apps). The app has to be running; the script
+opens it. Nothing listens on the network.

@@ -36,6 +36,8 @@ var Outpost = (() => {
     calendarView: () => calendarView,
     canUndo: () => canUndo,
     changeType: () => changeType,
+    claudeApply: () => claudeApply,
+    claudeSnapshot: () => claudeSnapshot,
     clearChecked: () => clearChecked2,
     closeDays: () => closeDays,
     dayOver: () => dayOver,
@@ -1635,6 +1637,115 @@ ${upcoming}`;
   function clearChecked2(id) {
     clearChecked(state, id);
     return commit("Checked items cleared");
+  }
+  function claudeSnapshot() {
+    const t = tday(), since = addDays(t, -7);
+    return {
+      today: t,
+      quests: state.items.filter((i) => i.type !== "review" && (!i.done || (i.doneDay || "") >= since)).map((i) => ({ id: i.id, title: i.title, type: i.type, date: i.date || null, time: i.time || null, done: !!i.done, notes: i.notes || "", ...i.repeat ? { repeats: describe(i.repeat, i.date) } : {} })),
+      lists: listsInOrder(state).map((l) => ({ id: l.id, name: l.name, items: entries(state, l.id).map((e) => ({ id: e.id, text: e.text, done: !!e.done })) }))
+    };
+  }
+  var DAY = /^\d{4}-\d{2}-\d{2}$/;
+  var CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
+  var KINDS = ["main", "side", "event", "reminder"];
+  function claudeFields(o) {
+    const out = {};
+    if (o.title !== void 0) {
+      if (!String(o.title).trim()) throw new Error("title is empty");
+      out.title = String(o.title).trim();
+    }
+    if (o.type !== void 0) {
+      if (!KINDS.includes(o.type)) throw new Error(`type must be one of ${KINDS.join(", ")}`);
+      out.type = o.type;
+    }
+    if (o.date !== void 0) {
+      if (o.date !== null && !(DAY.test(o.date) && dayKey(fromKey(o.date)) === o.date)) throw new Error("date must be a real day, YYYY-MM-DD");
+      out.date = o.date;
+    }
+    if (o.time !== void 0) {
+      if (o.time !== null && !CLOCK.test(o.time)) throw new Error("time must be HH:MM, 24-hour");
+      out.time = o.time;
+    }
+    if (o.notes !== void 0) out.notes = String(o.notes);
+    return out;
+  }
+  function claudeOne(o) {
+    const quest = () => {
+      const it = find(o.id);
+      if (!it) throw new Error("no quest with that id");
+      return it;
+    };
+    const list = () => {
+      const name = String(o.list || "").trim().toLowerCase(), l = state.lists.find((x) => x.id === o.list || x.name.toLowerCase() === name);
+      if (!l) throw new Error("no list with that name");
+      return l;
+    };
+    const entry = () => {
+      const e = state.listItems.find((x) => x.id === o.id);
+      if (!e) throw new Error("no list item with that id");
+      return e;
+    };
+    switch (o.op) {
+      case "add": {
+        const f = claudeFields(o);
+        if (!f.title) throw new Error("title is missing");
+        const it = newItem({ type: "side", region: state.settings.regions[0].id, date: null, time: null, ...f });
+        state.items.push(it);
+        return { id: it.id };
+      }
+      case "update": {
+        const it = quest(), { date, time, ...rest } = claudeFields(o);
+        if (date !== void 0 || time !== void 0) reschedule(it, date, time, tday());
+        Object.assign(it, rest);
+        return { id: it.id };
+      }
+      case "done": {
+        const it = quest();
+        if (!it.done) complete(state, it.id, now(), it.repeat ? tday() : null);
+        return { id: it.id };
+      }
+      case "remove": {
+        const it = quest();
+        state.items = state.items.filter((i) => i !== it);
+        return { id: it.id };
+      }
+      case "addList": {
+        const name = String(o.name || "").trim().toLowerCase(), l = state.lists.find((x) => x.name.toLowerCase() === name) || addList(state, o.name);
+        if (!l) throw new Error("name is missing");
+        return { id: l.id };
+      }
+      case "addItems": {
+        const l = list();
+        if (!addEntries(state, l.id, [].concat(o.items || []).join("\n"))) throw new Error("items are missing");
+        return { id: l.id };
+      }
+      case "checkItem": {
+        const e = entry();
+        e.done = o.done !== false;
+        return { id: e.id };
+      }
+      case "removeItem": {
+        const e = entry();
+        removeEntry(state, e.id);
+        return { id: e.id };
+      }
+      default:
+        throw new Error("unknown op");
+    }
+  }
+  function claudeApply(ops) {
+    const results = (Array.isArray(ops) ? ops : []).slice(0, 100).map((o) => {
+      try {
+        return { ok: true, ...claudeOne(o || {}) };
+      } catch (e) {
+        return { ok: false, error: e.message };
+      }
+    });
+    const n = results.filter((r) => r.ok).length;
+    if (!n) return { results };
+    pickBonus(state, tday());
+    return { results, ...commit(`Claude made ${n === 1 ? "a change" : `${n} changes`}`) };
   }
   var TYPE_ORDER = { main: 0, side: 1, event: 2, reminder: 3 };
   function calendarView(view, day) {

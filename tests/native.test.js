@@ -197,3 +197,19 @@ test('adding a website backup keeps what the app has, and never doubles', () => 
   assert.equal(state().stats.xp, 900 + earned);
   assert.equal(state().log.length, new Set(state().log.map(l => l.id)).size);
 });
+
+test('Claude can read and change quests and lists, and one Undo takes a request back', () => {
+  fresh();
+  const made = core.claudeApply([{ op: 'add', title: 'Grade', type: 'main', date: T, time: '15:00' }, { op: 'addList', name: 'Groceries' }, { op: 'addItems', list: 'groceries', items: ['milk', 'eggs'] }, { op: 'add', title: 'Bad', date: '2026-02-30' }]);
+  assert.deepEqual(made.results.map(r => r.ok), [true, true, true, false]);
+  const id = made.results[0].id;
+  core.claudeApply([{ op: 'update', id, title: 'Grade essays', time: null }, { op: 'done', id }]);
+  const seen = core.claudeSnapshot();
+  assert.deepEqual([seen.quests[0].title, seen.quests[0].done, seen.quests[0].time], ['Grade essays', true, null]);
+  assert.deepEqual(seen.lists[0].items.map(i => i.text), ['milk', 'eggs']);
+  core.undo();
+  assert.equal(item('Grade').done, false);
+  core.claudeApply([{ op: 'addList', name: 'GROCERIES' }]);
+  assert.equal(state().lists.length, 1);
+  assert.equal(core.claudeApply([{ op: 'nope' }]).message, undefined);
+});

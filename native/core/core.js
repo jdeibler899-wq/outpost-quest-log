@@ -54,7 +54,7 @@ function migrate(s) {
   s.settings.notify ||= { on: false, lead: 10 };
   s.stats = { ...base.stats, ...s.stats };
   s.gcal ||= { map: {} }; s.gcal.map ||= {};
-  s.items ||= []; s.habits ||= []; s.lists ||= []; s.listItems ||= []; s.suggestions ||= []; s.history ||= {}; s.log ||= [];
+  s.items ||= []; s.habits ||= []; s.lists ||= []; s.listItems ||= []; s.suggestions ||= []; s.applied ||= {}; s.history ||= {}; s.log ||= [];
   return s;
 }
 
@@ -298,6 +298,7 @@ export function claudeSnapshot() {
     today: t,
     quests: state.items.filter(i => i.type !== 'review' && (!i.done || (i.doneDay || '') >= since))
       .map(i => ({ id: i.id, title: i.title, type: i.type, date: i.date || null, time: i.time || null, done: !!i.done, notes: i.notes || '', ...(i.repeat ? { repeats: describe(i.repeat, i.date) } : i.again ? { repeats: againText(i.again) } : {}) })),
+    sourceIds: state.suggestions.filter(s => s.id.startsWith('s:')).map(s => s.id.slice(2)),
     suggested: pending().map(s => ({ id: s.id, title: s.title, type: s.type || 'side', date: s.date || null, time: s.time || null, notes: s.notes || '', link: s.link || null, source: s.source || null })),
     lists: lists.listsInOrder(state).map(l => ({ id: l.id, name: l.name, items: lists.entries(state, l.id).map(e => ({ id: e.id, text: e.text, done: !!e.done })) })),
   };
@@ -312,7 +313,13 @@ function claudeFields(o) {
   if (o.notes !== undefined) out.notes = String(o.notes);
   return out;
 }
-function claudeOne(o) {
+// `ctx` is given for a change from the connector, which both devices may carry
+// out before they next sync: the ids and times come from the change, so the two
+// results merge into one.
+function claudeOne(o, ctx) {
+  const newId = () => ctx?.id || uid();
+  const touched = r => { if (ctx) r.updated = Math.max(ctx.at, (r.updated || 0) + 1); return r; };
+  const added = () => !!ctx && (!!state.deleted?.[ctx.id] || state.items.some(i => i.id === ctx.id));
   const quest = () => { const it = find(o.id); if (!it) throw new Error('no quest with that id'); return it; };
   const list = () => {
     const name = String(o.list || '').trim().toLowerCase(), l = state.lists.find(x => x.id === o.list || x.name.toLowerCase() === name);
@@ -324,41 +331,103 @@ function claudeOne(o) {
     case 'add': {
       const f = claudeFields(o);
       if (!f.title) throw new Error('title is missing');
+      if (added()) return { id: ctx.id, already: true };
       const it = newItem({ type: 'side', region: state.settings.regions[0].id, date: null, time: null, ...f });
-      state.items.push(it);
+      if (ctx) Object.assign(it, { id: ctx.id, created: ctx.at });
+      state.items.push(touched(it));
       return { id: it.id };
     }
     case 'suggest': {
       const f = claudeFields(o);
       if (!f.title) throw new Error('title is missing');
-      const source = String(o.source || '').trim(), id = `s:${source || uid()}`;
+      const source = String(o.sourceId || o.source || '').trim(), id = `s:${source || newId()}`;
       if (state.suggestions.some(s => s.id === id)) return { id, already: true };
       const link = String(o.link || '').trim();
       if (link && !/^https?:\/\/\S+$/i.test(link)) throw new Error('link must start with http:// or https://');
       const more = Object.fromEntries(Object.entries({ ...f, link, source }).filter(([, v]) => v));
-      state.suggestions.push({ id, ...more, created: Date.now() });
+      state.suggestions.push(touched({ id, ...more, created: ctx?.at || Date.now() }));
       return { id };
     }
     case 'update': {
       const it = quest(), { date, time, ...rest } = claudeFields(o);
       if (date !== undefined || time !== undefined) reschedule(it, date, time, tday());
       Object.assign(it, rest);
+      return { id: touched(it).id };
+    }
+    case 'done': {
+      // counted for the day Claude was asked, and never twice
+      const it = quest(), when = ctx ? new Date(Math.min(ctx.at, Date.now())) : now(), day = today(state, when);
+      if (it.repeat ? it.hits?.[day] : it.done) return { id: it.id, already: true };
+      complete(state, it.id, when, it.repeat ? day : null, ctx?.log);
+      if (ctx && it.repeat && !it.hits?.[day]) throw new Error('that quest isn’t due that day');
+      touched(it);
       return { id: it.id };
     }
-    case 'done': { const it = quest(); if (!it.done) complete(state, it.id, now(), it.repeat ? tday() : null); return { id: it.id }; }
     case 'remove': { const it = quest(); state.items = state.items.filter(i => i !== it); return { id: it.id }; }
     case 'addList': {
-      const name = String(o.name || '').trim().toLowerCase(), l = state.lists.find(x => x.name.toLowerCase() === name) || lists.addList(state, o.name);
-      if (!l) throw new Error('name is missing');
+      const name = String(o.name || '').trim().toLowerCase();
+      let l = state.lists.find(x => x.name.toLowerCase() === name);
+      if (!l && !added()) {
+        l = lists.addList(state, o.name);
+        if (!l) throw new Error('name is missing');
+        if (ctx) touched(Object.assign(l, { id: ctx.id, created: ctx.at }));
+      }
+      return { id: l?.id || ctx.id };
+    }
+    case 'addItems': {
+      const l = list(), from = state.listItems.length;
+      if (!lists.addEntries(state, l.id, [].concat(o.items || []).join('\n'))) throw new Error('items are missing');
+      if (ctx) {
+        const fresh = state.listItems.splice(from);
+        fresh.forEach((e, k) => {
+          const id = `${ctx.id}-${k}`;
+          if (!state.deleted?.[id] && !state.listItems.some(x => x.id === id)) state.listItems.push(touched(Object.assign(e, { id, created: ctx.at + k })));
+        });
+      }
       return { id: l.id };
     }
-    case 'addItems': { const l = list(); if (!lists.addEntries(state, l.id, [].concat(o.items || []).join('\n'))) throw new Error('items are missing'); return { id: l.id }; }
-    case 'checkItem': { const e = entry(); e.done = o.done !== false; return { id: e.id }; }
+    case 'checkItem': { const e = entry(); e.done = o.done !== false; return { id: touched(e).id }; }
     case 'removeItem': { const e = entry(); lists.removeEntry(state, e.id); return { id: e.id }; }
     default: throw new Error('unknown op');
   }
 }
 // One request is one step in Undo. A change that fails leaves the others in place.
+const DAY_MS = 864e5, KEPT = 30 * DAY_MS;
+
+// Changes waiting at the connector: [{id, at, ops}]. Each is carried out once,
+// however often and on whichever device it arrives. One that names something
+// this device doesn't have yet is left unanswered for a day, so a device that
+// is behind doesn't report it as failed.
+export function remoteApply(changes) {
+  const answers = [], t = Date.now();
+  let made = 0;
+  state.applied ||= {};
+  for (const [id, a] of Object.entries(state.applied)) if (t - a.at > KEPT) delete state.applied[id];
+  for (const change of Array.isArray(changes) ? changes : []) {
+    if (!change?.id || !Array.isArray(change.ops)) continue;
+    const at = Number(change.at) || t;
+    if (state.applied[change.id]) { answers.push({ id: change.id, results: state.applied[change.id].results }); continue; }
+    const before = clone(state);
+    let wait = false;
+    const results = change.ops.slice(0, 100).map((o, n) => {
+      try {
+        if (o?.op === 'remove' || o?.op === 'removeItem') throw new Error('unknown op');
+        return { ok: true, ...claudeOne(o || {}, { id: `c-${change.id}-${n}`, log: `c:${change.id}:${n}`, at }) };
+      } catch (e) {
+        if (/^no (quest|list|list item) /.test(e.message) && !state.deleted?.[o.id] && t - at < DAY_MS) wait = true;
+        return { ok: false, error: e.message };
+      }
+    });
+    if (wait) { state = before; continue; }
+    made += results.filter(r => r.ok && !r.already).length;
+    state.applied[change.id] = { at: t, results };
+    answers.push({ id: change.id, results });
+  }
+  if (!answers.length) return { answers };
+  pickBonus(state, tday());
+  return { answers, ...commit(made ? `Claude made ${made === 1 ? 'a change' : `${made} changes`}` : null, { undoable: made > 0 }) };
+}
+
 export function claudeApply(ops) {
   const results = (Array.isArray(ops) ? ops : []).slice(0, 100).map(o => {
     try { return { ok: true, ...claudeOne(o || {}) }; } catch (e) { return { ok: false, error: e.message }; }

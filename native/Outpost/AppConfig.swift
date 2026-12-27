@@ -14,6 +14,14 @@ enum AppConfig {
     /// is set in the project, iCloud stays off and out of sight.
     static let iCloudContainer = info("OutpostICloudContainer")
 
+    /// The server behind "Claude" in Settings (Connector.swift).
+    static func connectorServer(_ defaults: UserDefaults) -> URL {
+        #if DEBUG
+        if let local = defaults.string(forKey: "connector-server").flatMap(URL.init(string:)) { return local }
+        #endif
+        return URL(string: "https://outpost-connector.outpost-connector.workers.dev")!
+    }
+
     static let refreshTask = "com.jdeibler.outpost.refresh"
 
     private static func info(_ key: String) -> String? {

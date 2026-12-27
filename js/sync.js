@@ -121,6 +121,9 @@ export function merge(a, b) {
   if (older.gcal || newer.gcal) out.gcal = mergeGcal(older.gcal, newer.gcal);
   if (older.acal || newer.acal) out.acal = mergeGcal(older.acal, newer.acal);   // Apple Calendar links (the apps)
 
+  // Changes from the connector that either copy has carried out (the apps).
+  if (older.applied || newer.applied) out.applied = { ...older.applied, ...newer.applied };
+
   const ra = older.resetAt || 0, rb = newer.resetAt || 0;
   if (ra !== rb) {
     // One copy was reset or restored since: only later edits from the other one count.

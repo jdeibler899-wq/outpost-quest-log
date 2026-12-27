@@ -271,3 +271,58 @@ test('an upkeep quest comes back a set time after it was finished', () => {
   core.addText('Something else');
   assert.equal(state().items.filter(i => i.title === 'Oil change').length, 1);
 });
+
+// ---------- the connector (no Mac needed) ----------
+const change = (ops, o = {}) => ({ id: 'chg1', at: Date.now() - 1000, ops, ...o });
+const lists = () => [{ op: 'addList', name: 'Packing' }, { op: 'addItems', list: 'packing', items: ['socks', 'soap'] }];
+
+test('a connector change is carried out once, and two devices merge into one result', () => {
+  fresh();
+  add({ title: 'Grade' });
+  const id = item('Grade').id, before = core.dump();
+  const c = change([{ op: 'add', title: 'Call mom' }, { op: 'done', id }, ...lists(), { op: 'suggest', title: 'Renew tags', sourceId: 'mail-9' }]);
+  const first = core.remoteApply([c]);
+  assert.deepEqual(first.answers[0].results.map(r => r.ok), [true, true, true, true, true]);
+  const one = core.dump(), xp = state().stats.xp;
+  assert.ok(xp > 0);
+  assert.deepEqual(core.remoteApply([c]).answers, first.answers);
+  assert.equal(core.dump(), one, 'offered again: nothing changes');
+
+  core.load(before);
+  core.remoteApply([c]);
+  core.mergeRemote(one);
+  const s = state();
+  assert.equal(s.stats.xp, xp, 'points counted once');
+  assert.equal(s.items.filter(i => i.title === 'Call mom').length, 1);
+  assert.equal(s.listItems.length, 2);
+  assert.deepEqual(core.claudeSnapshot().sourceIds, ['mail-9']);
+});
+
+test('a device that already has the other one’s copy does not redo a change over a later edit', () => {
+  fresh();
+  add({ title: 'Grade' });
+  const id = item('Grade').id, c = change([{ op: 'update', id, title: 'Grade essays' }]);
+  core.remoteApply([c]);
+  core.claudeApply([{ op: 'update', id, title: 'Grade exams' }]);
+  core.remoteApply([c]);
+  assert.equal(state().items[0].title, 'Grade exams');
+});
+
+test('a change naming something not synced yet waits a day before it fails', () => {
+  fresh();
+  const ops = [{ op: 'add', title: 'New' }, { op: 'done', id: 'elsewhere' }];
+  assert.deepEqual(core.remoteApply([change(ops)]).answers, []);
+  assert.equal(state().items.length, 0, 'nothing is half done');
+  const late = core.remoteApply([change(ops, { at: Date.now() - 25 * HOUR })]).answers;
+  assert.deepEqual(late[0].results.map(r => r.ok), [true, false]);
+  assert.equal(state().items.length, 1);
+});
+
+test('the connector cannot remove, and done counts for the day Claude was asked', () => {
+  fresh();
+  add({ title: 'Walk', date: addDays(T, -3), repeat: { freq: 'day', every: 1, days: [], end: null } });
+  const id = item('Walk').id, at = Date.now() - 24 * HOUR;
+  const r = core.remoteApply([change([{ op: 'remove', id }, { op: 'done', id }], { at })]).answers[0].results;
+  assert.deepEqual(r.map(x => x.ok), [false, true]);
+  assert.deepEqual(Object.keys(item('Walk').hits), [today(newState(), new Date(at))]);
+});

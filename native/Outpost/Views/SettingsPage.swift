@@ -58,10 +58,16 @@ struct SettingsPage: View {
                             .toggleStyle(OutpostSwitch()).accessibilityLabel("Apple Calendar")
                     }
                     .help("Dated quests appear in Apple Calendar, and changes there come back")
-                    #if os(macOS)
                     Rule()
                     row("Claude") {
-                        Toggle("Claude", isOn: Binding(get: { model.claudeOn }, set: model.setClaude)).toggleStyle(OutpostSwitch()).accessibilityLabel("Claude")
+                        Toggle("Claude", isOn: Binding(get: { model.connector.on }, set: { on in Task { if on { await model.connector.connect() } else { await model.connector.turnOff() } } }))
+                            .toggleStyle(OutpostSwitch()).accessibilityLabel("Claude").disabled(model.connector.connecting)
+                    }
+                    .help("Claude can read and change your quests and lists from anywhere")
+                    #if os(macOS)
+                    Rule()
+                    row("Claude on this Mac") {
+                        Toggle("Claude on this Mac", isOn: Binding(get: { model.claudeOn }, set: model.setClaude)).toggleStyle(OutpostSwitch()).accessibilityLabel("Claude on this Mac")
                     }
                     .help("Claude on this Mac can read and change your quests and lists")
                     #endif
@@ -77,6 +83,7 @@ struct SettingsPage: View {
                             }
                         }
                     }
+                    if let problem = model.connector.problem { Text(problem).foregroundStyle(theme.main).padding(.bottom, 12) }
                     if let problem = model.syncProblem { Text(problem).foregroundStyle(theme.main).padding(.bottom, 12) }
                 }
                 section("Your data") {

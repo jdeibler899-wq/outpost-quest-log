@@ -55,7 +55,7 @@ export function newState(now = new Date()) {
     habits: [],
     lists: [],            // see lists.js
     listItems: [],
-    suggestions: [],      // things waiting to be kept or dismissed (the apps)
+    suggestions: [], applied: {},      // things waiting to be kept or dismissed (the apps)
     stats: { happiness: RULES.startHappiness, threat: 0, scrip: 0, xp: 0, missStreak: 0 },
     history: {},          // gameDay -> happiness at day end
     log: [],              // {day, kind, xp, scrip, happy, threat, text}
@@ -163,11 +163,11 @@ export function comingUp(state, day, span = 60) {
 }
 
 // Mark an item done (or undo). Returns the reward applied.
-export function complete(state, id, now = new Date(), occ = null) {
+export function complete(state, id, now = new Date(), occ = null, logId) {
   const it = state.items.find(i => i.id === id);
   if (!it) return null;
   const day = today(state, now);
-  if (it.repeat) return completeOcc(state, it, occ || day, day, now);
+  if (it.repeat) return completeOcc(state, it, occ || day, day, now, logId);
   if (it.done) {
     // undo: reverse the logged reward
     const r = it.reward || {};
@@ -179,13 +179,13 @@ export function complete(state, id, now = new Date(), occ = null) {
   let r = { ...(RULES.reward[isBonus ? 'bonus' : it.type] || RULES.reward.reminder) };
   if (it.penalized) { r.xp = Math.round(r.xp * RULES.lateRewardFactor); r.scrip = Math.round(r.scrip * RULES.lateRewardFactor); }
   it.done = true; it.doneDay = day; it.doneAt = now.getTime();
-  it.reward = apply(state, day, isBonus ? 'bonus' : it.type, r, it.title);
+  it.reward = apply(state, day, isBonus ? 'bonus' : it.type, r, it.title, { id: logId });
   return r;
 }
 
 // Tick (or untick) one day of a recurring item. Later days can't be ticked yet;
 // a past day pays half, like an overdue quest.
-function completeOcc(state, it, occ, day, now) {
+function completeOcc(state, it, occ, day, now, logId) {
   if (occ > day || !occursOn(it.repeat, it.date, occ)) return null;
   it.hits ||= {};
   const hit = it.hits[occ];
@@ -197,7 +197,7 @@ function completeOcc(state, it, occ, day, now) {
   }
   let r = { ...(RULES.reward[it.type] || RULES.reward.reminder) };
   if (occ < day) { r.xp = Math.round(r.xp * RULES.lateRewardFactor); r.scrip = Math.round(r.scrip * RULES.lateRewardFactor); r.happy = 0; r.threat = 0; }
-  it.hits[occ] = { at: now.getTime(), r: apply(state, day, it.type, r, it.title) };
+  it.hits[occ] = { at: now.getTime(), r: apply(state, day, it.type, r, it.title, { id: logId }) };
   return r;
 }
 

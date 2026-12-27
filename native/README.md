@@ -84,3 +84,12 @@ In the Mac app, Settings, turn on **Claude**. Claude on the same Mac can then
 read and change quests and lists with `tools/outpost-claude.mjs` (`read`,
 `change`, or `mcp` for Claude apps). The app has to be running; the script
 opens it. Nothing listens on the network.
+
+Claude can also put things on the **Suggested** list, on Today, for you to keep
+or dismiss: the change `{"op":"suggest","title":…}`, with `type`, `date`,
+`time`, `notes`, `link` and `source` if known. The same `source` is never
+suggested twice.
+
+If Claude says macOS blocked it from reading Outpost's folder, open System
+Settings, Privacy & Security, Full Disk Access, and turn on the program the
+message names.

@@ -4,6 +4,8 @@
 //
 // Rules:
 // - items and habits merge record by record; the newer `updated` wins.
+// - suggestions (the apps' Suggested list) merge the same way, but a copy that
+//   was kept or dismissed beats one still waiting.
 // - a deleted record is remembered in `deleted` {id: time}, so it can't come back.
 // - log entries are append-only and merge by id. An undone entry is remembered
 //   in `deleted` too.
@@ -26,7 +28,7 @@ const json = JSON.stringify;
 const content = ({ updated, penalized, ...r }) => json(r);
 
 // The collections that merge record by record.
-export const RECORDS = ['items', 'habits', 'lists', 'listItems'];
+export const RECORDS = ['items', 'habits', 'lists', 'listItems', 'suggestions'];
 
 // Compare with the last saved copy and stamp what changed.
 export function stamp(prev, next, now = Date.now()) {
@@ -57,7 +59,10 @@ function mergeRecords(a = [], b = [], deleted) {
   for (const r of [...a, ...b]) {
     const cur = out.get(r.id);
     if (!cur) { out.set(r.id, r); continue; }
-    const [win, lose] = (r.updated || 0) > (cur.updated || 0) ? [r, cur] : [cur, r];
+    // An undone keep or dismiss carries `reopened`, so the undo isn't undone.
+    const settled = (x, y) => x.answered && !y.answered && !(y.reopened >= x.answered);
+    const newer = settled(r, cur) || (!settled(cur, r) && (r.updated || 0) > (cur.updated || 0));
+    const [win, lose] = newer ? [r, cur] : [cur, r];
     out.set(r.id, lose.penalized && !win.penalized && lose.date === win.date ? { ...win, penalized: lose.penalized } : win);
   }
   return [...out.values()].filter(r => !(deleted[r.id] >= (r.updated || 0)));
@@ -116,11 +121,14 @@ export function merge(a, b) {
   if (older.gcal || newer.gcal) out.gcal = mergeGcal(older.gcal, newer.gcal);
   if (older.acal || newer.acal) out.acal = mergeGcal(older.acal, newer.acal);   // Apple Calendar links (the apps)
 
+  // Changes from the connector that either copy has carried out (the apps).
+  if (older.applied || newer.applied) out.applied = { ...older.applied, ...newer.applied };
+
   const ra = older.resetAt || 0, rb = newer.resetAt || 0;
   if (ra !== rb) {
     // One copy was reset or restored since: only later edits from the other one count.
     const [keep, old, at] = ra > rb ? [older, newer, ra] : [newer, older, rb];
-    const fresh = (l = []) => l.filter(r => (r.updated || 0) > at);
+    const fresh = (l = []) => l.filter(r => r.answered || (r.updated || 0) > at);
     for (const k of RECORDS) out[k] = mergeRecords(keep[k], fresh(old[k]), deleted);
     for (const k of ['resetAt', 'log', 'stats', 'history', 'bonus', 'lastDay', 'gcal', 'acal']) if (k in keep) out[k] = keep[k]; else delete out[k];
     return out;

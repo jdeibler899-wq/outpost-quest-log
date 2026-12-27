@@ -47,6 +47,7 @@ final class AppModel {
     var listID = UserDefaults.standard.string(forKey: "list") { didSet { UserDefaults.standard.set(listID, forKey: "list") } }
 
     let account = GoogleAccount()
+    let connector: Connector
     private(set) var calendarOn = false
     @ObservationIgnored private var appleCalendar: AppleCalendar
     @ObservationIgnored let alerts = Alerts()
@@ -63,7 +64,8 @@ final class AppModel {
 
     var theme: Theme { Theme.named(settings.theme) }
 
-    init(folder: URL? = nil, backends: [any SyncBackend]? = nil, defaults: UserDefaults = .standard, bundle: Bundle = .main) {
+    init(folder: URL? = nil, backends: [any SyncBackend]? = nil, defaults: UserDefaults = .standard, bundle: Bundle = .main, connector: Connector? = nil) {
+        self.connector = connector ?? Connector(defaults: defaults)
         do { core = try Core(bundle: bundle) } catch { fatalError("Outpost can't start: \(error)") }
         let folder = folder ?? URL.applicationSupportDirectory.appending(path: "Outpost")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -73,6 +75,7 @@ final class AppModel {
         calendarOn = appleCalendar.isOn
         engine = SyncEngine(backends: backends ?? Self.backends(account), defaults: defaults)
         engine.client = self
+        self.connector.model = self
         load()
     }
 
@@ -168,6 +171,8 @@ final class AppModel {
     func move(_ id: String, to date: String?) { change("move", id, date) }
     func move(_ id: String, _ m: QuestMenu.Move) { if m.setsTime { change("move", id, m.date, m.time) } else { change("move", id, m.date) } }
     func changeType(_ id: String, _ type: String) { change("changeType", id, type) }
+    func keepSuggestion(_ id: String) { change("keepSuggestion", id) }
+    func dismissSuggestion(_ id: String) { change("dismissSuggestion", id) }
     func duplicate(_ id: String) { change("duplicate", id) }
     func delete(_ id: String) { change("remove", id) }
     func undo() { change("undo") }
@@ -307,6 +312,7 @@ final class AppModel {
     func start() {
         alerts.handle = { [weak self] in await self?.answer($0, $1, $2) }
         alerts.start()
+        connector.start()
         #if os(macOS)
         if defaults.bool(forKey: "claude-link") { setClaude(true) }
         #endif
@@ -324,6 +330,7 @@ final class AppModel {
         await updateAlerts()
         if permission == .notAsked, settings.alertsOn { offerAlerts() }
         if Date.now.timeIntervalSince(inboxAt) > 300 { await loadInbox() }
+        await connector.sync()
     }
 
     /// End finished days. Synced quests come in first, so something finished on
@@ -339,7 +346,26 @@ final class AppModel {
         syncCalendar()
     }
 
-    // MARK: Claude
+    // MARK: Claude from anywhere (Connector.swift)
+
+    func connectorCopy() -> (snapshot: String, savedAt: Double)? {
+        guard ready, let snapshot = try? core.raw("claudeSnapshot", []) else { return nil }
+        return (snapshot, currentCopy().savedAt)
+    }
+    /// Carry out what Claude asked for; returns how each change went, to send back.
+    func remoteApply(_ changes: [Connector.Change]) -> [Any] {
+        guard ready, let raw = try? core.raw("remoteApply", [changes]) else { return [] }
+        save()
+        refresh()
+        if let outcome = try? JSONDecoder().decode(Outcome.self, from: Data(raw.utf8)), let message = outcome.message {
+            toast = Toast(message: message, undo: outcome.undo)
+        }
+        alertsSoon()
+        let reply = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any]
+        return reply?["answers"] as? [Any] ?? []
+    }
+
+    // MARK: Claude on this Mac
 
     #if os(macOS)
     /// Claude on this Mac may read and change quests (ClaudeLink.swift).
@@ -413,7 +439,10 @@ final class AppModel {
         syncSoon?.cancel()
         syncSoon = Task {
             try? await Task.sleep(for: .milliseconds(800))
-            if !Task.isCancelled { await syncNow() }
+            guard !Task.isCancelled else { return }
+            await syncNow()
+            // on its own, so another edit can't cut off a request half way
+            Task { await connector.sync() }
         }
     }
 

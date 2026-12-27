@@ -63,7 +63,7 @@ struct OutpostApp: App {
     /// tops up the alerts, so they stay right on days the app isn't opened.
     static func refreshLater() {
         let request = BGAppRefreshTaskRequest(identifier: AppConfig.refreshTask)
-        request.earliestBeginDate = .now.addingTimeInterval(30 * 60)
+        request.earliestBeginDate = .now.addingTimeInterval((AppModel.shared.connector.on ? 15 : 30) * 60)
         try? BGTaskScheduler.shared.submit(request)
     }
     static func refreshInBackground() async {
@@ -75,7 +75,7 @@ struct OutpostApp: App {
         var id = UIBackgroundTaskIdentifier.invalid
         let end = { UIApplication.shared.endBackgroundTask(id); id = .invalid }
         id = UIApplication.shared.beginBackgroundTask(expirationHandler: end)
-        Task { await model.updateAlerts(); await model.syncNow(); end() }
+        Task { await model.updateAlerts(); await model.syncNow(); await model.connector.sync(); end() }
     }
     #endif
 }

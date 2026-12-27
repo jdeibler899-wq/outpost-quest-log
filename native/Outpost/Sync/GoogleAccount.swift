@@ -81,7 +81,7 @@ final class GoogleAccount: NSObject {
         }
     }
 
-    private func open(_ url: URL, scheme: String) async throws -> URL? {
+    func open(_ url: URL, scheme: String) async throws -> URL? {
         try await withCheckedThrowingContinuation { done in
             let session = ASWebAuthenticationSession(url: url, callback: .customScheme(scheme)) { back, error in
                 if let e = error as? ASWebAuthenticationSessionError, e.code == .canceledLogin { done.resume(returning: nil) }
@@ -104,7 +104,9 @@ final class GoogleAccount: NSObject {
         return try await URLSession.shared.json(for: request)
     }
 
-    private static func random() -> String { base64url(Data((0..<32).map { _ in UInt8.random(in: .min ... .max) })) }
+    static func random() -> String { base64url(Data((0..<32).map { _ in UInt8.random(in: .min ... .max) })) }
+    /// The PKCE challenge that goes with a `random()` verifier.
+    static func challenge(_ verifier: String) -> String { base64url(Data(SHA256.hash(data: Data(verifier.utf8)))) }
     private static func base64url(_ d: Data) -> String {
         d.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
     }

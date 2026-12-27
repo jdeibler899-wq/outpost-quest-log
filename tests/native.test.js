@@ -213,3 +213,61 @@ test('Claude can read and change quests and lists, and one Undo takes a request 
   assert.equal(state().lists.length, 1);
   assert.equal(core.claudeApply([{ op: 'nope' }]).message, undefined);
 });
+
+const suggest = (source, o = {}) => core.claudeApply([{ op: 'suggest', title: 'Pay water bill', date: T, link: 'https://mail.google.com/mail/#inbox/abc', source, ...o }]).results[0];
+const waiting = () => core.todayView().suggested;
+
+test('a suggestion is kept or dismissed once, and its source is never suggested again', () => {
+  fresh();
+  suggest('mail-1'); suggest('mail-2', { type: 'reminder' });
+  assert.equal(suggest('mail-1').already, true);
+  assert.equal(waiting().length, 2);
+  core.keepSuggestion('s:mail-1'); core.dismissSuggestion('s:mail-2');
+  assert.equal(waiting().length, 0);
+  const kept = item('Pay water bill');
+  assert.equal(kept.date, T);
+  assert.equal(kept.links[0].url, 'https://mail.google.com/mail/#inbox/abc');
+  assert.equal(suggest('mail-1').already, true);
+  assert.equal(suggest('mail-2').already, true);
+  assert.equal(core.claudeSnapshot().suggested.length, 0);
+});
+
+test('an answered suggestion beats a waiting copy from another device, and Undo still works', () => {
+  fresh();
+  suggest('mail-1');
+  const early = core.dump();                       // the other device has it waiting
+  core.keepSuggestion('s:mail-1');
+  const done = core.dump();
+  const stale = JSON.parse(early); stale.suggestions[0].updated = Date.now() + 60000; stale.savedAt += 60000;
+  core.mergeRemote(JSON.stringify(stale));
+  assert.equal(waiting().length, 0);
+  assert.equal(state().items.length, 1);
+  core.load(done);
+  core.load(early); core.keepSuggestion('s:mail-1');
+  const kept = core.dump();
+  core.undo();
+  assert.equal(waiting().length, 1);
+  core.mergeRemote(kept);                          // the cloud still has the kept copy
+  assert.equal(waiting().length, 1);
+  assert.equal(state().items.length, 0);
+  core.keepSuggestion('s:mail-1');
+  assert.equal(state().items.length, 1);
+});
+
+test('an upkeep quest comes back a set time after it was finished', () => {
+  fresh();
+  add({ title: 'Oil change', date: addDays(T, -10), again: { every: 3, unit: 'month' } });
+  const first = item('Oil change');
+  core.finish(first.id);
+  const next = state().items.find(i => !i.done);
+  assert.equal(next.id, `${first.id}~${T}`);
+  assert.ok(next.date > addDays(T, 80) && next.date < addDays(T, 95));
+  assert.match(core.claudeSnapshot().quests.find(q => !q.done).repeats, /3 months after you finish/);
+  core.finish(first.id);                           // marked not finished
+  assert.equal(state().items.length, 1);
+  core.finish(first.id);
+  assert.equal(state().items.length, 2);
+  core.remove(next.id);                            // deleting the next copy stops it
+  core.addText('Something else');
+  assert.equal(state().items.filter(i => i.title === 'Oil change').length, 1);
+});

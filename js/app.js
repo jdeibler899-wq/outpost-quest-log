@@ -33,7 +33,7 @@ function migrate(s) {
   s.settings.notify ||= { on: false, lead: 10 };
   s.stats = { ...base.stats, ...s.stats };
   s.gcal ||= { map: {} }; s.gcal.map ||= {};
-  s.items ||= []; s.habits ||= []; s.lists ||= []; s.listItems ||= []; s.history ||= {}; s.log ||= [];
+  s.items ||= []; s.habits ||= []; s.lists ||= []; s.listItems ||= []; s.suggestions ||= []; s.history ||= {}; s.log ||= [];
   return s;
 }
 

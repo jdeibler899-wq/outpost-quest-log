@@ -54,13 +54,13 @@ function migrate(s) {
   s.settings.notify ||= { on: false, lead: 10 };
   s.stats = { ...base.stats, ...s.stats };
   s.gcal ||= { map: {} }; s.gcal.map ||= {};
-  s.items ||= []; s.habits ||= []; s.lists ||= []; s.listItems ||= []; s.history ||= {}; s.log ||= [];
+  s.items ||= []; s.habits ||= []; s.lists ||= []; s.listItems ||= []; s.suggestions ||= []; s.history ||= {}; s.log ||= [];
   return s;
 }
 
 // ---------- saving ----------
 function adopt(s) { state = s; snapshot = clone(s); committed = JSON.stringify(s); }
-function keep() { stamp(snapshot, state); snapshot = clone(state); committed = JSON.stringify(state); }
+function keep() { followUps(); stamp(snapshot, state); snapshot = clone(state); committed = JSON.stringify(state); }
 
 export function load(json) {
   let s = null;
@@ -108,6 +108,61 @@ function milestone() {
   return null;
 }
 
+// ---------- upkeep: comes back a set time after it was last finished ----------
+const UNITS = { day: 1, week: 7, month: 1, year: 12 };
+const againRule = a => a && UNITS[a.unit] ? { every: Math.min(999, Math.max(1, Math.round(a.every) || 1)), unit: a.unit } : null;
+function after(day, { every, unit }) {
+  if (unit === 'day' || unit === 'week') return addDays(day, every * UNITS[unit]);
+  const d = fromKey(day), m = d.getMonth() + every * UNITS[unit];
+  return dayKey(new Date(d.getFullYear(), m, Math.min(d.getDate(), new Date(d.getFullYear(), m + 1, 0).getDate())));
+}
+const againText = ({ every, unit }) => `${every} ${unit}${every === 1 ? '' : 's'} after you finish`;
+// A finished upkeep quest leaves its next copy. Both devices give it the same id.
+// Marking it not finished takes that copy back.
+function followUps() {
+  for (const it of [...state.items]) {
+    if (it.spawned && !it.done) {
+      const next = find(it.spawned);
+      if (next && !next.done) state.items = state.items.filter(i => i !== next);
+      delete it.spawned;
+    } else if (it.again && it.done && !it.spawned) {
+      const day = it.doneDay || tday(), id = `${it.id.split('~')[0]}~${day}`;
+      it.spawned = id;
+      if (find(id)) continue;
+      const next = { ...clone(it), id, date: after(day, it.again), done: false, doneDay: null, doneAt: null, reward: null, penalized: null, created: Date.now() };
+      delete next.updated; delete next.spawned;
+      state.items.push(next);
+    }
+  }
+}
+
+// ---------- the Suggested list ----------
+// What Claude or an automation puts forward. Keeping or dismissing one leaves
+// only its id behind, so the same source is never suggested again.
+const pending = () => state.suggestions.filter(s => !s.answered).sort((a, b) => (a.created || 0) - (b.created || 0));
+const suggestedRow = s => ({ id: s.id, title: s.title, type: s.type || 'side', link: s.link || null, notes: s.notes || '',
+  when: s.date ? [fmtDay(s.date), s.time && fmtTime(s.time)].filter(Boolean).join(' ') : s.time ? fmtTime(s.time) : '' });
+function answer(id, how) {
+  const i = state.suggestions.findIndex(s => s.id === id && !s.answered);
+  if (i < 0) return null;
+  const s = state.suggestions[i];
+  state.suggestions[i] = { id, answered: Date.now(), state: how };
+  return s;
+}
+export function keepSuggestion(id) {
+  const s = answer(id, 'kept');
+  if (!s) return nothing();
+  if (!find(`q:${id}`)) {
+    const it = newItem({ title: s.title, type: s.type || 'side', region: state.settings.regions[0].id, date: s.date || null, time: s.time || null, notes: s.notes || '', links: s.link ? parseLinks(s.link) : null });
+    state.items.push({ ...it, id: `q:${id}` });
+  }
+  pickBonus(state, tday());
+  return commit(`${s.title} added`, { feel: 'done' });
+}
+export function dismissSuggestion(id) {
+  return answer(id, 'dismissed') ? commit('Dismissed') : nothing();
+}
+
 // ---------- copies from other devices ----------
 // Merge a synced copy into this one. `first` is true the first time this device
 // meets the account: whatever was set up here before signing in is then the
@@ -153,7 +208,7 @@ function row(it, extra = {}) {
     id: it.id, occ: it.occ || null, title: it.title, type: it.type,
     typeName: it.type === 'review' ? '' : bonusId() === it.id ? 'Bonus quest' : TYPES[it.type] || '',
     area: regionName(it.region), date: it.date || null, clock: it.time ? fmtTime(it.time) : '', time: '', next: '', done: !!it.done,
-    repeats: it.repeat ? describe(it.repeat, it.date) + (t.streak > 1 ? `, ${t.streak} in a row` : '') : '',
+    repeats: it.repeat ? describe(it.repeat, it.date) + (t.streak > 1 ? `, ${t.streak} in a row` : '') : it.again ? againText(it.again) : '',
     place: it.place || '', placeUrl: it.place ? mapsUrl(it.place, it.geo) : '', links: it.links || [],
     moveTo: null, moveLabel: '', ...extra,
   };
@@ -198,6 +253,7 @@ export function todayView() {
     open: p.open.map(i => row(i, { time: i.time ? fmtTime(i.time) : 'Any time', next: i === p.next ? untilText(toMin(i.time) - p.mins) : '' })),
     finished: p.over.map(i => row(i, { time: i.time ? fmtTime(i.time) : '' })),
     undated: undatedQuests().map(i => row(i)),
+    suggested: pending().map(suggestedRow),
     habits: state.habits.map(h => ({ id: h.id, name: h.name, done: h.days.includes(day) })),
   };
 }
@@ -241,7 +297,8 @@ export function claudeSnapshot() {
   return {
     today: t,
     quests: state.items.filter(i => i.type !== 'review' && (!i.done || (i.doneDay || '') >= since))
-      .map(i => ({ id: i.id, title: i.title, type: i.type, date: i.date || null, time: i.time || null, done: !!i.done, notes: i.notes || '', ...(i.repeat ? { repeats: describe(i.repeat, i.date) } : {}) })),
+      .map(i => ({ id: i.id, title: i.title, type: i.type, date: i.date || null, time: i.time || null, done: !!i.done, notes: i.notes || '', ...(i.repeat ? { repeats: describe(i.repeat, i.date) } : i.again ? { repeats: againText(i.again) } : {}) })),
+    suggested: pending().map(s => ({ id: s.id, title: s.title, type: s.type || 'side', date: s.date || null, time: s.time || null, notes: s.notes || '', link: s.link || null, source: s.source || null })),
     lists: lists.listsInOrder(state).map(l => ({ id: l.id, name: l.name, items: lists.entries(state, l.id).map(e => ({ id: e.id, text: e.text, done: !!e.done })) })),
   };
 }
@@ -271,6 +328,17 @@ function claudeOne(o) {
       state.items.push(it);
       return { id: it.id };
     }
+    case 'suggest': {
+      const f = claudeFields(o);
+      if (!f.title) throw new Error('title is missing');
+      const source = String(o.source || '').trim(), id = `s:${source || uid()}`;
+      if (state.suggestions.some(s => s.id === id)) return { id, already: true };
+      const link = String(o.link || '').trim();
+      if (link && !/^https?:\/\/\S+$/i.test(link)) throw new Error('link must start with http:// or https://');
+      const more = Object.fromEntries(Object.entries({ ...f, link, source }).filter(([, v]) => v));
+      state.suggestions.push({ id, ...more, created: Date.now() });
+      return { id };
+    }
     case 'update': {
       const it = quest(), { date, time, ...rest } = claudeFields(o);
       if (date !== undefined || time !== undefined) reschedule(it, date, time, tday());
@@ -295,7 +363,7 @@ export function claudeApply(ops) {
   const results = (Array.isArray(ops) ? ops : []).slice(0, 100).map(o => {
     try { return { ok: true, ...claudeOne(o || {}) }; } catch (e) { return { ok: false, error: e.message }; }
   });
-  const n = results.filter(r => r.ok).length;
+  const n = results.filter(r => r.ok && !r.already).length;
   if (!n) return { results };
   pickBonus(state, tday());
   return { results, ...commit(`Claude made ${n === 1 ? 'a change' : `${n} changes`}`) };
@@ -377,6 +445,7 @@ function newItem(d) {
   const it = { id: uid(), title: d.title, type: d.type, region: d.region, date: d.date, time: d.time, notes: d.notes || '', done: false, created: Date.now() };
   for (const k of ['place', 'geo', 'alert', 'links']) if (d[k] != null) it[k] = d[k];
   if (d.repeat) { it.repeat = d.repeat; it.hits = {}; }
+  if (d.again) it.again = d.again;
   return it;
 }
 function addQuests(added) {
@@ -393,9 +462,9 @@ export const addText = (text, fixes) => addQuests(sorted(text, fixes).map(newIte
 const alertText = a => a == null ? '' : String(a);
 export function draft(id) {
   const it = find(id);
-  return it && { title: it.title, type: it.type, region: it.region || null, date: it.date || null, time: it.time || null, notes: it.notes || '', place: it.place || '', links: linksText(it.links), alert: alertText(it.alert), repeat: it.repeat ? { freq: it.repeat.freq, every: it.repeat.every || 1, days: it.repeat.days || [], end: it.repeat.end || null } : null };
+  return it && { title: it.title, type: it.type, region: it.region || null, date: it.date || null, time: it.time || null, notes: it.notes || '', place: it.place || '', links: linksText(it.links), alert: alertText(it.alert), repeat: it.repeat ? { freq: it.repeat.freq, every: it.repeat.every || 1, days: it.repeat.days || [], end: it.repeat.end || null } : null, again: againRule(it.again) };
 }
-export const blankDraft = (date, time) => ({ title: '', type: 'main', region: state.settings.regions[0].id, date: date || null, time: time || null, notes: '', place: '', links: '', alert: '', repeat: null });
+export const blankDraft = (date, time) => ({ title: '', type: 'main', region: state.settings.regions[0].id, date: date || null, time: time || null, notes: '', place: '', links: '', alert: '', repeat: null, again: null });
 export function draftFrom(text, fixes) {
   const p = sorted(text, fixes)[0];
   return p ? { ...blankDraft(p.date, p.time), title: p.title, type: p.type, region: p.region || null, place: p.place || '', repeat: p.repeat ? { days: [], end: null, ...p.repeat } : null } : null;
@@ -406,12 +475,12 @@ export function suggest(title) {
   return { type: p.type === 'review' ? null : p.type, region: p.region || null, date: p.date || null, time: p.time || null, place: p.place || null, repeat: p.repeat ? { days: [], end: null, ...p.repeat } : null };
 }
 function readDraft(d, titleWas, it) {
-  const date = d.date || null, time = d.time || null, repeat = d.repeat ? cleanRule(d.repeat, date || tday()) : null;
+  const date = d.date || null, time = d.time || null, again = againRule(d.again), repeat = d.repeat && !again ? cleanRule(d.repeat, date || tday()) : null;
   let title = d.title.trim();
   const p = parseChunk(title, now());
   if (title !== titleWas && (p.date || p.time) && (p.date || null) === date && (!p.time || p.time === time)) title = p.title || title;
   const hit = parseMapsLink(d.place, it?.place || ''), place = (hit ? hit.name : d.place.trim()) || null, links = parseLinks(d.links);
-  return { title, type: d.type, region: d.region || null, date: repeat && !date ? tday() : date, time, notes: d.notes.trim(), repeat,
+  return { title, type: d.type, region: d.region || null, date: (repeat || again) && !date ? tday() : date, time, notes: d.notes.trim(), repeat, again,
     place, geo: hit ? hit.geo : place ? it?.geo || null : null, links: links.length ? links : null,
     alert: d.alert === '' ? null : d.alert === 'none' ? 'none' : +d.alert };
 }
@@ -426,16 +495,16 @@ export function saveDraft(id, d, was) {
   if (!it) return nothing('That quest was deleted on another device');
   if (!d.title.trim()) return nothing();
   const full = readDraft(d, was.title, it), patch = {};
-  for (const [field, key] of [['title', 'title'], ['type', 'type'], ['region', 'region'], ['date', 'date'], ['time', 'time'], ['notes', 'notes'], ['alert', 'alert'], ['links', 'links'], ['repeat', 'repeat']]) {
+  for (const [field, key] of [['title', 'title'], ['type', 'type'], ['region', 'region'], ['date', 'date'], ['time', 'time'], ['notes', 'notes'], ['alert', 'alert'], ['links', 'links'], ['repeat', 'repeat'], ['again', 'again']]) {
     if (canon(d[field]) !== canon(was[field])) patch[key] = full[key];
   }
   if (d.place !== was.place) { patch.place = full.place; patch.geo = full.geo; }
-  if (patch.repeat && !it.date && !patch.date) patch.date = full.date;
+  if ((patch.repeat || patch.again) && !it.date && !patch.date) patch.date = full.date;
   if (!Object.keys(patch).length) return nothing();
   if ('date' in patch) reschedule(it, patch.date, undefined, tday());
-  if (patch.repeat) { it.hits ||= {}; it.done = false; it.doneDay = null; }
+  if (patch.repeat) { it.hits ||= {}; it.done = false; it.doneDay = null; delete it.spawned; }
   Object.assign(it, patch);
-  for (const k of ['repeat', 'place', 'geo', 'alert', 'links']) if (it[k] == null) delete it[k];
+  for (const k of ['repeat', 'again', 'place', 'geo', 'alert', 'links']) if (it[k] == null) delete it[k];
   pickBonus(state, tday());
   return commit('Quest saved');
 }
@@ -498,7 +567,7 @@ export function duplicate(id) {
   const it = find(id);
   if (!it) return nothing();
   const c = Object.assign(clone(it), { id: uid(), created: Date.now(), done: false, doneDay: null, doneAt: null, reward: null, penalized: null, title: `${it.title} (copy)` });
-  delete c.updated;
+  delete c.updated; delete c.spawned;
   if (c.repeat) c.hits = {};
   state.items.push(c);
   return commit('Duplicated');
@@ -574,6 +643,9 @@ export function readBackup(json) {
 export function restore(json, linked) {
   const s = migrate(JSON.parse(json));
   if (!s) return nothing('That file isn’t an Outpost backup');
+  // What was already kept or dismissed stays answered.
+  const answered = state.suggestions.filter(x => x.answered), old = new Set(answered.map(x => x.id));
+  s.suggestions = [...s.suggestions.filter(x => !old.has(x.id)), ...answered];
   const t = Date.now();
   if (linked) {
     s.resetAt = t; s.deleted = { ...state.deleted };

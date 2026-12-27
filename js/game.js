@@ -55,6 +55,7 @@ export function newState(now = new Date()) {
     habits: [],
     lists: [],            // see lists.js
     listItems: [],
+    suggestions: [],      // things waiting to be kept or dismissed (the apps)
     stats: { happiness: RULES.startHappiness, threat: 0, scrip: 0, xp: 0, missStreak: 0 },
     history: {},          // gameDay -> happiness at day end
     log: [],              // {day, kind, xp, scrip, happy, threat, text}

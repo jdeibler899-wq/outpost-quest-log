@@ -35,18 +35,18 @@ struct QuestForm: View {
                 }
                 Labeled("Area") { Select(name: "Area", options: [.init(id: String?.none, name: "No area")] + s.areas.map { .init(id: $0.id, name: $0.name) }, value: set(\.region, "region")) }
                 Labeled(draft.repeat == nil ? "Day" : "Starts") {
-                    WhenBox(name: "Day", kind: .day, value: Binding(get: { draft.date }, set: { touched.insert("date"); draft.date = $0; if $0 == nil { draft.time = nil; draft.repeat = nil } }), start: model.today.day)
+                    WhenBox(name: "Day", kind: .day, value: Binding(get: { draft.date }, set: { touched.insert("date"); draft.date = $0; if $0 == nil { draft.time = nil; draft.repeat = nil; draft.again = nil } }), start: model.today.day)
                 }
                 Labeled("Time") {
                     WhenBox(name: "Time", kind: .time, value: Binding(get: { draft.time }, set: { touched.insert("time"); draft.time = $0; if $0 != nil, draft.date == nil { draft.date = model.today.day } }))
                 }
-                Labeled("Repeat") { RepeatSelect(rule: rule, start: draft.date) }
+                Labeled("Repeat") { RepeatSelect(rule: rule, again: again, start: draft.date) }
                 Labeled("Alert") { Select(name: "Alert", options: AlertChoices.options(s, draft.alert), value: $draft.alert) }
             }
             .onChange(of: draft.alert) { checkAlert() }
             .onChange(of: draft.time) { if alertProblem != nil { checkAlert() } }
             if let alertProblem { Text(alertProblem).foregroundStyle(theme.main) }
-            RepeatDetails(rule: rule, start: draft.date)
+            RepeatDetails(rule: rule, again: again, start: draft.date)
             VStack(alignment: .leading, spacing: 12) {
                 Button { more.toggle() } label: {
                     HStack(spacing: 6) { Image(systemName: "arrowtriangle.right.fill").font(.system(size: 9)).rotationEffect(.degrees(more ? 90 : 0)); Text("More options").font(.medium()) }.contentShape(.rect)
@@ -86,6 +86,9 @@ struct QuestForm: View {
     }
     private var rule: Binding<RepeatRule?> {
         Binding(get: { draft.repeat }, set: { touched.insert("repeat"); draft.repeat = $0; if $0 != nil, draft.date == nil { draft.date = model.today.day } })
+    }
+    private var again: Binding<AgainRule?> {
+        Binding(get: { draft.again }, set: { touched.insert("repeat"); draft.again = $0; if $0 != nil, draft.date == nil { draft.date = model.today.day } })
     }
     private func link(_ name: String, _ url: String) -> some View {
         Button("Add \(name) link") {
@@ -175,15 +178,18 @@ private enum Repeats {
 
 struct RepeatSelect: View {
     @Binding var rule: RepeatRule?
+    @Binding var again: AgainRule?
     let start: String?
     var body: some View {
-        Select(name: "Repeat", options: Repeats.presets.map { .init(id: $0.id, name: $0.name) } + [.init(id: "custom", name: "Custom")],
-               value: Binding(get: { Repeats.choice(rule, start) }, set: pick))
+        Select(name: "Repeat", options: Repeats.presets.map { .init(id: $0.id, name: $0.name) } + [.init(id: "custom", name: "Custom"), .init(id: "after", name: "After finishing")],
+               value: Binding(get: { again == nil ? Repeats.choice(rule, start) : "after" }, set: pick))
             // "Every week" follows the start day
             .onChange(of: start) { old, new in if let r = rule, r.freq == "week", r.days == [Stamp.weekday(old)] { rule?.days = [Stamp.weekday(new)] } }
     }
     private func pick(_ id: String) {
         let day = Stamp.weekday(start)
+        if id == "after" { rule = nil; again = again ?? AgainRule(); return }
+        again = nil
         if id == "custom" { var r = rule ?? RepeatRule(freq: "week", days: [day]); r.custom = true; rule = r; return }
         var r = Repeats.presets.first { $0.id == id }?.rule
         if r?.freq == "week", r?.days.isEmpty == true { r?.days = [day] }
@@ -195,8 +201,17 @@ struct RepeatSelect: View {
 struct RepeatDetails: View {
     @Environment(\.theme) private var theme
     @Binding var rule: RepeatRule?
+    @Binding var again: AgainRule?
     let start: String?
     var body: some View {
+        if let a = again {
+            Labeled("Again after") {
+                HStack(spacing: 8) {
+                    TextBox(name: "Again after", text: Binding(get: { String(a.every) }, set: { if let n = Int($0) { again?.every = min(999, max(1, n)) } })).frame(width: 60)
+                    Select(name: "Unit", options: ["day", "week", "month", "year"].map { .init(id: $0, name: $0 + "s") }, value: Binding(get: { a.unit }, set: { again?.unit = $0 })).frame(width: 140)
+                }
+            }
+        }
         if let r = rule, Repeats.choice(r, start) == "custom" {
             FieldGrid {
                 Labeled("Repeat every") {

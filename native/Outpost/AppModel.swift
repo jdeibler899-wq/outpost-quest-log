@@ -168,6 +168,8 @@ final class AppModel {
     func move(_ id: String, to date: String?) { change("move", id, date) }
     func move(_ id: String, _ m: QuestMenu.Move) { if m.setsTime { change("move", id, m.date, m.time) } else { change("move", id, m.date) } }
     func changeType(_ id: String, _ type: String) { change("changeType", id, type) }
+    func keepSuggestion(_ id: String) { change("keepSuggestion", id) }
+    func dismissSuggestion(_ id: String) { change("dismissSuggestion", id) }
     func duplicate(_ id: String) { change("duplicate", id) }
     func delete(_ id: String) { change("remove", id) }
     func undo() { change("undo") }

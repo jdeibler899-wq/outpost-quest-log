@@ -29,6 +29,7 @@ export function undoStep(state, before, after, t = Date.now()) {
       const i = state[key].findIndex(r => r.id === id);
       if (!old) { if (i >= 0) state[key].splice(i, 1); continue; }   // the step added it
       const back = { ...old, updated: t };                            // the step changed or deleted it
+      if (is.get(id)?.answered && !old.answered) back.reopened = t;
       delete state.deleted[id];
       if (i >= 0) state[key][i] = back; else state[key].push(back);
     }

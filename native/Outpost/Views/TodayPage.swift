@@ -6,6 +6,7 @@ struct TodayPage: View {
     @Environment(\.wide) private var wide
     @State private var showFinished = false
     @State private var allMail = false
+    @State private var allSuggested = false
 
     var body: some View {
         let today = model.today
@@ -29,6 +30,7 @@ struct TodayPage: View {
                     Flow { ForEach(today.habits) { HabitChip(habit: $0, day: today.day) } }
                 }
             }
+            suggested
             mail
             if !today.undated.isEmpty { section("No date", today.undated, cap: 6) }
         }
@@ -36,6 +38,29 @@ struct TodayPage: View {
 
     private func section(_ title: String, _ list: [Quest], cap: Int) -> some View {
         VStack(alignment: .leading, spacing: 0) { SectionTitle(title); QuestList(quests: list, cap: cap) }
+    }
+
+    @ViewBuilder private var suggested: some View {
+        let list = model.today.suggested, long = list.count > 5
+        if !list.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                SectionTitle("Suggested")
+                ForEach(Array((long && !allSuggested ? Array(list.prefix(4)) : list).enumerated()), id: \.element.id) { i, s in
+                    if i > 0 { Rule() }
+                    mailRow {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Flow(spacing: 12, lineSpacing: 0) { Text(s.title).font(.medium()).foregroundStyle(theme.ink); if !s.when.isEmpty { Text(s.when).foregroundStyle(theme.muted) } }
+                            if !s.notes.isEmpty { Text(s.notes).foregroundStyle(theme.muted).lineLimit(2) }
+                        }
+                    } actions: {
+                        Button(s.type == "reminder" ? "Add reminder" : s.type == "event" ? "Add event" : "Add quest") { model.keepSuggestion(s.id) }.buttonStyle(.soft)
+                        Button("Dismiss") { model.dismissSuggestion(s.id) }.buttonStyle(.soft)
+                        if let link = s.link, let url = URL(string: link) { Link(url.host() == "mail.google.com" ? "Open email" : "Open link", destination: url).buttonStyle(.soft) }
+                    }
+                }
+                if long { Button(allSuggested ? "Show less" : "Show more") { allSuggested.toggle() }.buttonStyle(.soft).padding(.top, 8) }
+            }
+        }
     }
 
     @ViewBuilder private var mail: some View {

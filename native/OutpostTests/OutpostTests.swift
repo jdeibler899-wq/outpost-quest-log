@@ -221,4 +221,63 @@ final class OutpostTests: XCTestCase {
         await m.syncNow(); await m.syncNow()
         XCTAssertEqual(m.upcoming().flatMap(\.quests).filter { $0.title.hasPrefix(title) }.count, 1, "kept")
     }
+
+    // MARK: Claude from anywhere
+
+    private func connected(_ server: FakeServer, in folder: URL? = nil) -> AppModel {
+        let defaults = UserDefaults(suiteName: "tests-\(UUID().uuidString)")!
+        var stored: String?
+        let key = Connector.Key(read: { stored }, write: { stored = $0; return true }, delete: { stored = nil })
+        let connector = Connector(defaults: defaults, server: URL(string: "https://server.test")!, key: key, send: server.answer)
+        return AppModel(folder: folder ?? self.folder(), backends: [], defaults: defaults, connector: connector)
+    }
+
+    func testClaudeChangesAreCarriedOutOnceAndReported() async throws {
+        let server = FakeServer(), m = connected(server)
+        try await m.connector.pair(code: "code", verifier: "verifier")
+        XCTAssertTrue(m.connector.on)
+        let change = #"{"changes":[{"id":"7","at":\#(Date.now.timeIntervalSince1970 * 1000),"ops":[{"op":"add","title":"made-up errand"},{"op":"update","id":"c-7-0","date":null,"notes":"n"}]}]}"#
+        server.changes = [change, change]
+        await m.connector.sync()
+        XCTAssertEqual(titles(m), ["made-up errand"], "offered twice, added once")
+        let sent = server.bodies.compactMap { $0["results"] as? [[String: Any]] }.filter { !$0.isEmpty }
+        XCTAssertEqual(sent.first?.first?["id"] as? String, "7")
+        XCTAssertNil(m.connector.problem)
+    }
+
+    func testClaudeIsTurnedOffWhenTheServerForgetsTheDevice() async throws {
+        let server = FakeServer(), m = connected(server)
+        try await m.connector.pair(code: "code", verifier: "verifier")
+        server.status = 401
+        await m.connector.sync()
+        XCTAssertFalse(m.connector.on)
+        XCTAssertNotNil(m.connector.problem)
+    }
+
+    func testTurningClaudeOffRemovesTheServerCopy() async throws {
+        let server = FakeServer(), m = connected(server)
+        try await m.connector.pair(code: "code", verifier: "verifier")
+        await m.connector.turnOff()
+        XCTAssertEqual(server.paths.last, "/app/unlink")
+        let count = server.paths.count
+        await m.connector.sync()
+        XCTAssertEqual(server.paths.count, count, "nothing is sent once off")
+    }
+}
+
+@MainActor
+final class FakeServer {
+    var status = 200
+    var changes: [String] = []
+    var paths: [String] = []
+    var bodies: [[String: Any]] = []
+    func answer(_ request: URLRequest) async throws -> (Data, Int) {
+        let path = request.url!.path
+        paths.append(path)
+        bodies.append((try? JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any]) ?? [:])
+        if path == "/pair/token" { return (Data(#"{"key":"made-up-key"}"#.utf8), 200) }
+        if path == "/app/unlink" { return (Data("{}".utf8), 200) }
+        if status != 200 { return (Data(), status) }
+        return (Data((changes.isEmpty ? #"{"changes":[]}"# : changes.removeFirst()).utf8), 200)
+    }
 }

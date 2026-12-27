@@ -37,28 +37,7 @@ final class ClaudeLink {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    private struct Request: Decodable { var ops: [[String: Value]] }
-
-    /// Whatever a change holds: text, true or false, nothing, or a list of text.
-    enum Value: Codable {
-        case text(String), flag(Bool), list([String]), none
-        init(from decoder: any Decoder) throws {
-            let c = try decoder.singleValueContainer()
-            if c.decodeNil() { self = .none }
-            else if let v = try? c.decode(Bool.self) { self = .flag(v) }
-            else if let v = try? c.decode([String].self) { self = .list(v) }
-            else { self = .text(try c.decode(String.self)) }
-        }
-        func encode(to encoder: any Encoder) throws {
-            var c = encoder.singleValueContainer()
-            switch self {
-            case .text(let v): try c.encode(v)
-            case .flag(let v): try c.encode(v)
-            case .list(let v): try c.encode(v)
-            case .none: try c.encodeNil()
-            }
-        }
-    }
+    private struct Request: Decodable { var ops: [[String: OpValue]] }
 
     func answer() {
         guard let model else { return }

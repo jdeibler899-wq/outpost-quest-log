@@ -50,6 +50,12 @@ struct TodayData: Decodable {
     var finished: [Quest] = []
     var undated: [Quest] = []
     var habits: [Habit] = []
+    var suggested: [Suggested] = []
+}
+
+/// Something on the Suggested list, waiting to be kept or dismissed.
+struct Suggested: Decodable, Identifiable {
+    var id: String; var title: String; var type: String; var when: String; var notes: String; var link: String?
 }
 
 struct CalendarData: Decodable {
@@ -131,6 +137,13 @@ struct QuestDraft: Codable, Equatable {
     var links: String
     var alert: String
     var `repeat`: RepeatRule?
+    var again: AgainRule?
+}
+
+/// Comes back this long after it was last finished.
+struct AgainRule: Codable, Equatable {
+    var every = 3
+    var unit = "month"
 }
 
 struct Suggestion: Decodable {

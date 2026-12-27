@@ -75,12 +75,27 @@ Both apps share one App Store Connect record with the bundle ID
 
 ## Only on the website for now
 
-Google Calendar, Claude access, attached files, sounds, the voice button, and
+Google Calendar, attached files, sounds, the voice button, and
 calendar file import and export. Quests that use them keep them when the apps sync.
 
 ## Claude
 
-In the Mac app, Settings, turn on **Claude**. Claude on the same Mac can then
+In Settings on iPhone or Mac, turn on **Claude** and sign in with GitHub. Claude
+on any device can then read and change quests through the Outpost connector. The
+apps send changes to it and fetch Claude's while open, and iPhone also checks in
+the background when iOS allows. The key is kept in the keychain; turning the
+setting off unlinks the device. The server is in `server/` on its own branch.
+
+In the Mac app, Settings also has **Claude on this Mac**. Claude on the same Mac can then
 read and change quests and lists with `tools/outpost-claude.mjs` (`read`,
 `change`, or `mcp` for Claude apps). The app has to be running; the script
 opens it. Nothing listens on the network.
+
+Claude can also put things on the **Suggested** list, on Today, for you to keep
+or dismiss: the change `{"op":"suggest","title":…}`, with `type`, `date`,
+`time`, `notes`, `link` and `source` if known. The same `source` is never
+suggested twice.
+
+If Claude says macOS blocked it from reading Outpost's folder, open System
+Settings, Privacy & Security, Full Disk Access, and turn on the program the
+message names.

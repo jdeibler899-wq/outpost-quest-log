@@ -47,9 +47,12 @@ final class AppModel {
     var listID = UserDefaults.standard.string(forKey: "list") { didSet { UserDefaults.standard.set(listID, forKey: "list") } }
 
     let account = GoogleAccount()
+    private(set) var calendarOn = false
+    @ObservationIgnored private var appleCalendar: AppleCalendar
     @ObservationIgnored let alerts = Alerts()
     @ObservationIgnored private let core: Core
     @ObservationIgnored private let file: URL
+    @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private(set) var engine: SyncEngine!
     @ObservationIgnored private var ready = false
     @ObservationIgnored private var syncSoon: Task<Void, Never>?
@@ -65,6 +68,9 @@ final class AppModel {
         let folder = folder ?? URL.applicationSupportDirectory.appending(path: "Outpost")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         file = folder.appending(path: "quests.json")
+        self.defaults = defaults
+        appleCalendar = AppleCalendar(defaults: defaults)
+        calendarOn = appleCalendar.isOn
         engine = SyncEngine(backends: backends ?? Self.backends(account), defaults: defaults)
         engine.client = self
         load()
@@ -227,7 +233,11 @@ final class AppModel {
     struct Backup: Decodable { var name: String; var json: String }
     func backup() -> Backup? { ask("backup") }
     func readBackup(_ json: String) -> Int? { struct R: Decodable { var items: Int }; let r: R? = ask("readBackup", json); return r?.items }
-    func restore(_ json: String) { change("restore", json, account.user != nil) }
+    /// Whether changes here reach other devices, through iCloud or a Google sign-in.
+    var synced: Bool { account.user != nil || AppConfig.iCloudContainer != nil }
+    // a restore on a synced device has to replace the synced copy too, or that copy wins back
+    func restore(_ json: String) { change("restore", json, synced) }
+    func addBackup(_ json: String) { change("addBackup", json) }
 
     // MARK: alerts
 
@@ -297,6 +307,9 @@ final class AppModel {
     func start() {
         alerts.handle = { [weak self] in await self?.answer($0, $1, $2) }
         alerts.start()
+        #if os(macOS)
+        if defaults.bool(forKey: "claude-link") { setClaude(true) }
+        #endif
     }
 
     /// Called when the app comes to the front and every 20 seconds while it is there.
@@ -323,6 +336,63 @@ final class AppModel {
     func syncNow() async {
         let fine = await engine.sync()
         syncProblem = fine ? nil : account.expired ? "Sign in with Google again to keep syncing." : "Can’t reach your synced quests. Trying again."
+        syncCalendar()
+    }
+
+    // MARK: Claude
+
+    #if os(macOS)
+    /// Claude on this Mac may read and change quests (ClaudeLink.swift).
+    private(set) var claudeOn = false
+    @ObservationIgnored private var claude: ClaudeLink?
+
+    func setClaude(_ on: Bool) {
+        defaults.set(on, forKey: "claude-link")
+        claudeOn = on
+        claude?.stop()
+        claude = on ? ClaudeLink(folder: file.deletingLastPathComponent().appending(path: "claude"), model: self) : nil
+    }
+    func claudeSnapshot() -> String? { ready ? try? core.raw("claudeSnapshot", []) : nil }
+    /// `ops` is the JSON list Claude sent; returns the JSON to send back.
+    func claudeApply(_ ops: any Encodable) -> String? {
+        guard ready, let raw = try? core.raw("claudeApply", [ops]) else { return nil }
+        if let outcome = try? JSONDecoder().decode(Outcome.self, from: Data(raw.utf8)) {
+            save()
+            refresh()
+            if let message = outcome.message { toast = Toast(message: message, undo: outcome.undo) }
+            alertsSoon()
+            syncLater()
+        }
+        return raw
+    }
+    #endif
+
+    // MARK: Apple Calendar
+
+    func setCalendar(_ on: Bool) async {
+        if on, !(await appleCalendar.ask()) {
+            toast = Toast(message: "Allow Outpost to use Calendars in Settings", undo: false)
+            return
+        }
+        appleCalendar.isOn = on
+        calendarOn = on
+        if on { await syncNow() }
+    }
+
+    private func syncCalendar() {
+        guard ready, appleCalendar.isOn, appleCalendar.allowed else { return }
+        struct Plan: Decodable { var writes: [AppleCalendar.Write]; var changed: Bool }
+        guard let input = try? appleCalendar.read(), let plan: Plan = ask("calendarSync", input) else {
+            syncProblem = "Can’t reach Apple Calendar. Trying again."
+            return
+        }
+        let failed = appleCalendar.apply(plan.writes)
+        if !failed.isEmpty { let _: Bool? = ask("calendarForget", failed) }
+        guard plan.changed || !failed.isEmpty else { return }
+        save()
+        refresh()
+        alertsSoon()
+        syncLater()
     }
     private func syncNow(atMost seconds: Double) async {
         let work = Task { await syncNow() }

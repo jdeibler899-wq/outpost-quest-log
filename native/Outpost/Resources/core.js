@@ -22,6 +22,7 @@ var Outpost = (() => {
   var core_exports = {};
   __export(core_exports, {
     acceptBonus: () => acceptBonus,
+    addBackup: () => addBackup,
     addDraft: () => addDraft,
     addEntries: () => addEntries2,
     addList: () => addList2,
@@ -29,10 +30,14 @@ var Outpost = (() => {
     alerts: () => alerts,
     backup: () => backup,
     blankDraft: () => blankDraft,
+    calendarForget: () => calendarForget,
     calendarStep: () => calendarStep,
+    calendarSync: () => calendarSync,
     calendarView: () => calendarView,
     canUndo: () => canUndo,
     changeType: () => changeType,
+    claudeApply: () => claudeApply,
+    claudeSnapshot: () => claudeSnapshot,
     clearChecked: () => clearChecked2,
     closeDays: () => closeDays,
     dayOver: () => dayOver,
@@ -273,279 +278,6 @@ var Outpost = (() => {
       cells.push({ d, s });
     }
     return cells;
-  }
-
-  // js/parser.js
-  var WEEKDAYS = [
-    ["sun", /^sun(day)?$/],
-    ["mon", /^mon(day)?$/],
-    ["tue", /^tue(s|sday)?$/],
-    ["wed", /^wed(s|nesday)?$/],
-    ["thu", /^thu(r|rs|rsday)?$/],
-    ["fri", /^fri(day)?$/],
-    ["sat", /^sat(urday)?$/]
-  ];
-  var WD_RE = "(sun(?:day)?|mon(?:day)?|tue(?:s|sday)?|wed(?:s|nesday)?|thu(?:r|rs|rsday)?|fri(?:day)?|sat(?:urday)?)";
-  var MONTH_RE = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
-  var MONTHS2 = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-  var EVENT_WORDS = /\b(dentist|doctor|dr\.?|appt|appointment|meeting|mtg|lunch|dinner|breakfast|brunch|coffee|party|class|practice|flight|interview|haircut|concert|standup|stand-up|conference|wedding|game|match|recital|movie|show|session|visit|date night|check-?up|therapy|vet)\b/;
-  var REMINDER_VERBS = /^(call|text|email|e-mail|remind|remember|buy|pick up|grab|take|check|book|order|renew|schedule|message|ping|water|feed|bring|return|cancel|sign up)\b/;
-  var QUEST_VERBS = /^(send|submit|finish|file|pay|turn in|grade|write|complete|fix|draft|prep|prepare|plan|update|review|clean|organi[sz]e|build|study|apply|do|make|ship|deliver|edit|print|upload)\b/;
-  var SIDE_WORDS = /\b(maybe|someday|some day|eventually|look at|look into|research|consider|think about|idea:?|wishlist|would be nice)\b/;
-  var DEADLINE_WORDS = /\b(by|due|before|deadline)\b/;
-  var REGION_RULES = [
-    // Teaching and grading count as work unless changed by hand.
-    ["work", /\b(teach|teaching|taught|grade|grading|graded|lesson|lessons|lesson plans?|students?|syllabus|rubric|quiz|quizzes|exams?|essays?|homework|curriculum|unit plan|parent[- ]teacher|iep|faculty|staff meeting|department|school|classroom|sub plans?|period [1-9]|[1-9](?:st|nd|rd|th) period|progress reports?|report cards?|gradebook|canvas)\b/],
-    ["people", /\b(lunch|dinner|coffee|drinks|brunch|breakfast) with\b/],
-    ["health", /\b(dentist|doctor|dr\.?|gym|run|running|workout|work out|therapy|therapist|pharmacy|meds|medicine|prescription|yoga|physio|check-?up|eye|clinic|vet|walk|sleep|stretch|lift)\b/],
-    ["work", /\b(report|meeting|mtg|standup|stand-up|client|boss|office|work|project|deck|slides|grade|grades|lesson|lessons|presentation|invoice|q[1-4]|email|e-mail|inbox|interview|conference|deadline|proposal|budget|students?|syllabus|unit plan)\b/],
-    ["people", /\b(mom|mum|dad|mother|father|grandma|grandpa|sister|brother|family|friend|friends|birthday|wedding|party|kids?|son|daughter|wife|husband|partner|date night|aunt|uncle|cousin|neighbou?r)\b/],
-    ["home", /\b(bill|bills|rent|mortgage|electric|electricity|water bill|gas bill|internet|laundry|clean|cleaning|groceries|grocery|milk|eggs|bread|trash|recycling|repair|plumber|car|oil change|dishes|house|yard|lawn|garage|furniture|desk|insurance|taxes|bank)\b/],
-    ["self", /\b(read|book|learn|course|guitar|piano|hobby|journal|meditate|paint|draw|write|novel|game|games|podcast)\b/]
-  ];
-  function weekdayIndex(word) {
-    const w = word.toLowerCase();
-    for (let i = 0; i < WEEKDAYS.length; i++) if (WEEKDAYS[i][1].test(w)) return i;
-    return -1;
-  }
-  function to24(h, m, ap) {
-    h = Number(h);
-    m = Number(m || 0);
-    if (ap) {
-      ap = ap[0];
-      if (ap === "p" && h < 12) h += 12;
-      if (ap === "a" && h === 12) h = 0;
-    }
-    if (h > 23 || m > 59) return null;
-    return `${pad(h)}:${pad(m)}`;
-  }
-  function guessHour(h, m, morning = false) {
-    if (/^0\d/.test(h) || morning && Number(h) < 12) return to24(h, m);
-    h = Number(h);
-    if (h >= 1 && h <= 7) return to24(h, m, "pm");
-    return to24(h, m, h === 12 ? "pm" : null);
-  }
-  function splitInput(text) {
-    return text.replace(/\b(dr|mr|mrs|ms|prof|st|jr|sr|vs|appt|apt|ave|mt)\.(?=\s)/gi, "$1").replace(new RegExp(`\\b(${MONTH_RE}\\.? \\d{1,2}(?:st|nd|rd|th)?),\\s*(?=20\\d\\d\\b)`, "gi"), "$1 ").split(/\n|;|,(?!\d)|\.\s+(?=[A-Za-z])|\s+(?:and then|then|also)\s+/i).map((s) => s.replace(/\u0001/g, ".").trim().replace(/^(?:[-*•]+\s*|\d{1,2}[.)]\s+)+/, "").trim()).filter((s) => s.length > 1);
-  }
-  var NUMS = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
-  var WD_LIST = `${WD_RE}s?(?:(?:\\s*,\\s*|\\s+and\\s+|\\s*&\\s*|\\s*/\\s*|\\s+)${WD_RE}s?)*`;
-  function parseRepeat(low) {
-    let m, rule = null;
-    const days = (s) => [...s.matchAll(new RegExp(WD_RE, "g"))].map((x) => weekdayIndex(x[1]));
-    if (m = low.match(new RegExp(`\\bevery (other |second |(\\d{1,2}|two|three|four|five|six) )?(day|week|month|year)s?(?: on ${WD_LIST})?\\b`))) {
-      const n = m[1] ? /other|second/.test(m[1]) ? 2 : Number(m[2]) || NUMS[m[2]] : 1;
-      rule = { freq: m[3], every: n, days: m[3] === "week" ? days(m[0].split(" on ")[1] || "") : [] };
-    } else if (m = low.match(new RegExp(`\\bevery (other |second )?${WD_LIST}\\b`))) {
-      rule = { freq: "week", every: m[1] ? 2 : 1, days: days(m[0]) };
-    } else if ((m = low.match(/\b(?:every |each )?(weekday|weekend)s?\b/)) && (m[0].startsWith("e") || m[0].endsWith("s"))) {
-      rule = { freq: "week", every: 1, days: m[1] === "weekday" ? [1, 2, 3, 4, 5] : [0, 6] };
-    } else if (m = low.match(/\b(daily|every ?day|each day|nightly|every night|every morning|each morning)\b/)) {
-      rule = { freq: "day", every: 1 };
-    } else if (m = low.match(/\b(weekly|biweekly|fortnightly|monthly|yearly|annually)\b/)) {
-      const w = m[1];
-      rule = w === "weekly" ? { freq: "week", every: 1, days: [] } : /biweekly|fortnightly/.test(w) ? { freq: "week", every: 2, days: [] } : w === "monthly" ? { freq: "month", every: 1 } : { freq: "year", every: 1 };
-    } else if (m = low.match(new RegExp(`\\b(?:on )?(sun|mon|tues|tue|wednes|wed|thurs|thu|fri|satur|sat)days\\b(?:(?:\\s*,\\s*|\\s+and\\s+|\\s*&\\s*)${WD_RE}s?)*`))) {
-      rule = { freq: "week", every: 1, days: days(m[0]) };
-    }
-    if (!rule) return null;
-    let match = m[0];
-    if (/morning/.test(match) && !/\b(daily|every ?day|each day)\b/.test(match)) match = match;
-    return { rule, match };
-  }
-  function parseChunk(raw, now2 = /* @__PURE__ */ new Date()) {
-    let text = raw.trim();
-    let low = text.toLowerCase();
-    const today2 = dayKey(now2);
-    const cut = [];
-    let flags = [];
-    let date = null, time = null, guessedTime = false;
-    const hour = (h, m2) => guessHour(h, m2, /\bmorning\b/i.test(raw));
-    let repeat = null;
-    const rp = parseRepeat(low);
-    if (rp) {
-      repeat = rp.rule;
-      const at = low.indexOf(rp.match);
-      const after = low.slice(at + rp.match.length).match(/^\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?(?![:\d]|\s*(?:st|nd|rd|th|\/|am|pm|a\.?m|p\.?m|a\b|p\b|days?|weeks?|min|hours?))\b/);
-      if (after) time = Number(after[1]) > 12 ? to24(after[1], after[2]) : hour(after[1], after[2]);
-      if (/morning/.test(rp.match) && !after) {
-        time = "08:00";
-        guessedTime = true;
-      }
-      if (/night/.test(rp.match) && !after) {
-        time = "21:00";
-        guessedTime = true;
-      }
-      const gone = rp.match + (after ? after[0] : "");
-      text = (text.slice(0, at) + " " + text.slice(at + gone.length)).replace(/\s{2,}/g, " ").trim();
-      low = text.toLowerCase();
-    }
-    let place = null;
-    {
-      const pm = text.match(/(?:^|\s)(?:at|@)\s+((?:the\s+)?(?:[A-Z][\w'’&.-]*|library|gym|park|school|office|church|mall|airport|beach|pool|store|bank|clinic|hospital|station)(?:\s+(?:[A-Z][\w'’&.-]*|of|and|&|on))*)/);
-      if (pm && !/^(?:the\s+)?(?:noon|midday|night|home|work)$/i.test(pm[1]) && !/^\d/.test(pm[1])) {
-        place = pm[1].replace(/\s+(?:of|and|&|on)$/i, "").trim();
-        let end = pm.index + pm[0].length;
-        const hr = text.slice(end).match(/^\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?(?![:\d]|\s*(?:st|nd|rd|th|\/|am|pm|a\.?m|p\.?m|days?|weeks?|min|hours?))\b/i);
-        if (hr && Number(hr[1]) <= 23) {
-          time = Number(hr[1]) > 12 ? to24(hr[1], hr[2]) : hour(hr[1], hr[2]);
-          end += hr[0].length;
-        }
-        text = (text.slice(0, pm.index) + " " + text.slice(end)).replace(/\s{2,}/g, " ").trim();
-        low = text.toLowerCase();
-      }
-    }
-    let m;
-    if (m = low.match(/\b(today|tonight|this evening)\b/)) {
-      date = today2;
-      cut.push(m[0]);
-      if (m[1] !== "today") {
-        time = "20:00";
-        guessedTime = true;
-      }
-    } else if (m = low.match(/\b(tomorrow|tmrw|tmr|tmw)\b/)) {
-      date = addDays(today2, 1);
-      cut.push(m[0]);
-    } else if (m = low.match(new RegExp(`\\b(?:on )?${WD_RE} (?:of )?next week\\b`)) || low.match(new RegExp(`\\bnext week (?:on )?${WD_RE}\\b`))) {
-      const monday = addDays(today2, 7 - (now2.getDay() + 6) % 7);
-      date = addDays(monday, (weekdayIndex(m[1]) + 6) % 7);
-      cut.push(m[0]);
-    } else if (m = low.match(/\bnext week\b/)) {
-      const dow = (now2.getDay() + 6) % 7;
-      date = addDays(today2, 7 - dow);
-      cut.push(m[0]);
-    } else if (m = low.match(new RegExp(`\\bin (\\d{1,2}|an?|${Object.keys(NUMS).join("|")}) (day|week|month)s?\\b`))) {
-      const n = /^an?$/.test(m[1]) ? 1 : NUMS[m[1]] || Number(m[1]);
-      if (m[2] === "month") {
-        const last = new Date(now2.getFullYear(), now2.getMonth() + n + 1, 0).getDate();
-        date = dayKey(new Date(now2.getFullYear(), now2.getMonth() + n, Math.min(now2.getDate(), last)));
-      } else date = addDays(today2, n * (m[2] === "week" ? 7 : 1));
-      cut.push(m[0]);
-    } else if (m = low.match(new RegExp(`\\b(next |this |on )?${WD_RE}\\b`))) {
-      const target = weekdayIndex(m[2]);
-      let diff = (target - now2.getDay() + 7) % 7;
-      if (m[1] && m[1].trim() === "next" && diff === 0) diff = 7;
-      date = addDays(today2, diff);
-      cut.push(m[0]);
-    } else if (m = low.match(/\b(0?[1-9]|1[0-2])\/(0?[1-9]|[12]\d|3[01])(?:\/(20\d\d|\d\d))?\b/)) {
-      const y = m[3] ? m[3].length === 2 ? 2e3 + Number(m[3]) : Number(m[3]) : now2.getFullYear();
-      let d = new Date(y, Number(m[1]) - 1, Number(m[2]));
-      if (!m[3] && dayKey(d) < today2) d = new Date(y + 1, Number(m[1]) - 1, Number(m[2]));
-      date = dayKey(d);
-      cut.push(m[0]);
-    } else if (m = low.match(new RegExp(`\\b${MONTH_RE}\\.? (\\d{1,2})(?:st|nd|rd|th)?(?: (20\\d\\d))?\\b`)) || low.match(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)? (?:of )?${MONTH_RE}(?: (20\\d\\d))?\\b`))) {
-      const monWord = isNaN(m[1]) ? m[1] : m[2];
-      const dayNum = isNaN(m[1]) ? m[2] : m[1];
-      const mi = MONTHS2.indexOf(monWord.slice(0, 3));
-      let d = new Date(Number(m[3]) || now2.getFullYear(), mi, Number(dayNum));
-      if (!m[3] && dayKey(d) < today2) d = new Date(now2.getFullYear() + 1, mi, Number(dayNum));
-      date = dayKey(d);
-      cut.push(m[0]);
-    }
-    if (date && m && m.index != null) {
-      const dw = m[0], at = m.index;
-      const after = low.slice(at + dw.length).match(/^\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?(?![:\d]|\s*(?:st|nd|rd|th|\/|am|pm|a\.?m|p\.?m|a\b|p\b|days?|weeks?|min|hours?))\b/);
-      const before = low.slice(0, at).match(/(?:\bat\s+)?\b(\d{1,2})(?::(\d{2}))?\s+$/);
-      const hit = after || before;
-      if (hit && Number(hit[1]) <= 23) {
-        time = Number(hit[1]) > 12 ? to24(hit[1], hit[2]) : hour(hit[1], hit[2]);
-        if (guessedTime) {
-          guessedTime = false;
-        }
-        if (/tonight|evening/.test(dw) && Number(hit[1]) < 12) time = to24(hit[1], hit[2], "pm");
-        const i = cut.indexOf(dw);
-        cut[i] = after ? dw + after[0] : before[0] + dw;
-        if (Number(hit[1]) >= 1 && Number(hit[1]) <= 11 && !hit[2]) flags.push(`Read ${hit[1]}${hit[2] ? ":" + hit[2] : ""} as ${fmt12(time)}. Change it?`);
-      }
-    }
-    if (!time) {
-      if (m = low.match(/\b(?:at |@ ?)?(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.|a|p)\b/)) {
-        time = to24(m[1], m[2], m[3]);
-        cut.push(m[0]);
-      } else if (m = low.match(/\b(?:at |@ ?)?([01]?\d|2[0-3]):([0-5]\d)\b/)) {
-        time = Number(m[1]) >= 13 || m[1] === "0" ? to24(m[1], m[2]) : hour(m[1], m[2]);
-        cut.push(m[0]);
-        if (/^[1-7]$/.test(m[1])) flags.push(`Read ${m[1]}:${m[2]} as ${fmt12(time)}. Change it?`);
-      } else if (m = low.match(/\b(?:at|@)\s*(\d{1,2})\b/)) {
-        time = hour(m[1]);
-        cut.push(m[0]);
-        flags.push(`Read "${m[0].trim()}" as ${fmt12(time)}. Change it?`);
-      } else if (m = low.match(/\b(noon|midday)\b/)) {
-        time = "12:00";
-        cut.push(m[0]);
-      } else if (m = low.match(/\b(?:in the |this )?(morning|afternoon|evening)\b/)) {
-        time = { morning: "09:00", afternoon: "14:00", evening: "18:00" }[m[1]];
-        guessedTime = true;
-        cut.push(m[0]);
-      }
-    }
-    if (time && !guessedTime) {
-      const p = low.match(/\b(?:in the |this )?(morning|afternoon|evening)\b/);
-      if (p) cut.push(p[0]);
-    }
-    if (guessedTime && time) flags.push(`No exact time given. I picked ${fmt12(time)}. Change it?`);
-    const deadline = DEADLINE_WORDS.test(low) && (date || time);
-    const lead = low.replace(/^(maybe|remind me to|remember to|need to|i need to|have to|gotta|must|todo:?|to do:?)\s+/, "");
-    let type;
-    if (SIDE_WORDS.test(low) && !deadline) type = "side";
-    else if (deadline || /!\s*$/.test(text) || /\b(must|urgent|asap)\b/.test(low)) type = "main";
-    else if (date || time) {
-      if (EVENT_WORDS.test(low) && time) type = "event";
-      else if (REMINDER_VERBS.test(lead)) type = "reminder";
-      else if (QUEST_VERBS.test(lead)) type = "main";
-      else if (EVENT_WORDS.test(low)) type = "event";
-      else if (time) type = "event";
-      else type = "reminder";
-    } else if (QUEST_VERBS.test(lead) || REMINDER_VERBS.test(lead)) type = "side";
-    else type = "review";
-    if (repeat && (type === "review" || type === "event" && !EVENT_WORDS.test(low))) type = "side";
-    if (m = low.match(/\b(asap|urgent)\b/)) {
-      cut.push(m[0]);
-      if (!date) date = today2;
-    }
-    if (type === "main" && !date && time) date = today2;
-    if ((type === "event" || type === "reminder") && !date && time) date = today2;
-    if (type === "main" && date && !time) {
-      time = "17:00";
-      flags.push("No time given. Due 5:00 PM. Change it?");
-    }
-    if (type === "reminder" && date && !time) {
-      time = "09:00";
-      flags.push("No time given. I picked 9:00 AM. Change it?");
-    }
-    if (type === "event" && date && !time) flags.push("No time given. Set as all day.");
-    if (date && date < today2) flags.push("That date is in the past. Check it?");
-    let region = null;
-    for (const [id, re] of REGION_RULES) if (re.test(low)) {
-      region = id;
-      break;
-    }
-    if (!region) {
-      region = type === "review" ? null : "self";
-    }
-    let title = text;
-    for (const c of cut) {
-      const i = title.toLowerCase().indexOf(c.toLowerCase());
-      if (i >= 0) title = title.slice(0, i) + " " + title.slice(i + c.length);
-    }
-    title = title.replace(/^\s*(maybe|remind me to|remember to|need to|i need to|have to|gotta|todo:?|to do:?)\s+/i, "").replace(/\b(by|due|before|on|at|deadline)\s*$/i, "").replace(/\s+(by|due|before|on|at)\s+(?=$)/i, " ").replace(/\s{2,}/g, " ").replace(/\s+([,.!?])/g, "$1").replace(/^[\s,.-]+|[\s,.-]+$/g, "").replace(/!+$/, "");
-    title = title.replace(/\s+(by|due|before|on|at)$/i, "").trim();
-    if (!title) title = text;
-    if (title) title = title[0].toUpperCase() + title.slice(1);
-    if (repeat) {
-      repeat = cleanRule(repeat, date || today2);
-      date = nextOn(repeat, date || today2, date || today2) || date || today2;
-      flags = flags.filter((f) => !/past/.test(f));
-    }
-    return { title, type, region, date, time, repeat, place, flags, raw };
-  }
-  function fmt12(t) {
-    let [h, m] = t.split(":").map(Number);
-    const ap = h >= 12 ? "PM" : "AM";
-    return `${h % 12 || 12}:${pad(m)} ${ap}`;
-  }
-  function sortInput(text, now2 = /* @__PURE__ */ new Date()) {
-    return splitInput(text).map((s) => parseChunk(s, now2));
   }
 
   // js/game.js
@@ -871,6 +603,401 @@ Next week so far:
 ${upcoming}`;
   }
 
+  // native/core/applecal.js
+  var PAST_DAYS = 30;
+  var FUTURE_DAYS = 120;
+  var isQuest = (it) => it.type === "main" || it.type === "side";
+  var home = (it) => isQuest(it) ? it.type : "other";
+  var bare = (s) => String(s || "").replace(/\s*✓$/, "").trim();
+  function want(it, cal) {
+    return {
+      cal,
+      title: it.title + (it.done && !it.repeat && isQuest(it) ? " ✓" : ""),
+      date: it.date,
+      time: it.time || null,
+      dur: it.time ? it.dur || (it.type === "event" ? 60 : 15) : null,
+      days: it.time ? null : it.days || 1,
+      notes: it.notes || "",
+      place: it.place || "",
+      repeat: it.repeat || null
+    };
+  }
+  var sig = (e) => JSON.stringify([e.cal, e.title, e.date, e.time || null, e.time ? e.dur : e.days || 1, e.notes || "", e.place || ""]);
+  var same = (it, e) => bare(it.title).toLowerCase() === bare(e.title).toLowerCase() && (!it.date || it.date === e.date && (it.time || null) === (e.time || null));
+  function calendarPlan(state2, { events, seen: seen2, calendars, today: today2 }, mkItem) {
+    state2.acal ||= { map: {} };
+    const map = state2.acal.map, writes = [];
+    const from = addDays(today2, -PAST_DAYS), to = addDays(today2, FUTURE_DAYS);
+    const seenSet = new Set(seen2), here = new Set(calendars);
+    const own = /* @__PURE__ */ new Map(), refs = /* @__PURE__ */ new Map();
+    for (const e of [...events].sort((a, b) => String(a.ref).localeCompare(String(b.ref)) || a.date.localeCompare(b.date))) {
+      if (!e.own) {
+        if (!refs.has(e.ref)) refs.set(e.ref, e);
+        continue;
+      }
+      const kept = own.get(e.own);
+      if (!kept) own.set(e.own, e);
+      else if (kept.ref !== e.ref && !writes.some((w) => w.ref === e.ref)) writes.push({ op: "delete", ref: e.ref });
+    }
+    const twins = state2.items.filter((it) => it.id.startsWith("g-") && state2.items.some((q) => !q.id.startsWith("g-") && same(q, it)));
+    for (const it of twins) delete map[it.id];
+    state2.items = state2.items.filter((it) => !twins.includes(it));
+    for (const it of twins) (state2.deleted ||= {})[it.id] = Date.now();
+    const dropped = /* @__PURE__ */ new Set();
+    for (const it of state2.items) {
+      const m = map[it.id];
+      const e = own.get(it.id) || (m?.ref ? refs.get(m.ref) : it.id.startsWith("g-") ? refs.get(it.id.slice(2)) : null);
+      if (!it.date || it.type === "review") {
+        if (m) {
+          if (e?.own) writes.push({ op: "delete", ref: e.ref });
+          delete map[it.id];
+        }
+        continue;
+      }
+      const key = e ? e.own || e.ref : m?.ref || it.id;
+      const cal = m?.ref || e && !e.own ? "default" : home(it);
+      const mine = want(it, cal), h = JSON.stringify(mine);
+      const link = (s, ref2) => {
+        map[it.id] = { h, s, c: cal, d: it.date, ...ref2 ? { ref: ref2 } : {} };
+      };
+      const write = (op, ref2) => {
+        writes.push({ op, own: ref2 ? null : it.id, ref: e?.ref || null, event: mine });
+        link(sig(mine), ref2);
+      };
+      if (!e) {
+        if (!here.has(cal) || it.date < from || it.date > to) continue;
+        if (!m) {
+          if (cal !== "default") write("create");
+        } else if (seenSet.has(key) && !it.repeat) {
+          if (h !== m.h && cal !== "default") write("create");
+          else {
+            dropped.add(it.id);
+            delete map[it.id];
+          }
+        }
+        continue;
+      }
+      const ref = e.own ? null : e.ref;
+      if (!m) {
+        if (sig(e) === sig(mine)) link(sig(e), ref);
+        else write("update", ref);
+      } else if (h !== m.h) write("update", ref);
+      else if (sig(e) !== m.s && !it.repeat) {
+        reschedule(it, e.date, e.time || null, today2);
+        it.title = bare(e.title) || it.title;
+        it.notes = e.notes || "";
+        if (e.place || it.place) {
+          if (e.place !== it.place) delete it.geo;
+          it.place = e.place || "";
+        }
+        if (e.time) {
+          if (e.dur !== mine.dur) it.dur = e.dur;
+          delete it.days;
+        } else {
+          delete it.dur;
+          if (e.days > 1) it.days = e.days;
+          else delete it.days;
+        }
+        if (e.cal === "main" || e.cal === "side") {
+          if (isQuest(it)) it.type = e.cal;
+        }
+        map[it.id] = { h: JSON.stringify(want(it, cal)), s: sig(e), c: cal, d: it.date, ...ref ? { ref } : {} };
+      }
+    }
+    state2.items = state2.items.filter((it) => !dropped.has(it.id));
+    const ids = new Set(state2.items.map((i) => i.id));
+    for (const [id, e] of own) if (!ids.has(id) && state2.deleted?.[id]) writes.push({ op: "delete", ref: e.ref });
+    for (const id of Object.keys(map)) if (!ids.has(id)) delete map[id];
+    const linked = new Set(Object.values(map).map((m) => m.ref).filter(Boolean));
+    for (const e of refs.values()) {
+      const id = "g-" + e.ref;
+      if (linked.has(e.ref) || ids.has(id) || state2.deleted?.[id] || e.date < from || e.date > to) continue;
+      if (e.cal === "default" && state2.items.some((it2) => same(it2, e))) continue;
+      const it = mkItem({ title: bare(e.title) || "(no title)", type: e.cal === "main" || e.cal === "side" ? e.cal : "event", date: e.date, time: e.time || null, notes: e.notes || "", place: e.place || null });
+      it.id = id;
+      if (e.time) it.dur = e.dur;
+      else if (e.days > 1) it.days = e.days;
+      state2.items.push(it);
+      ids.add(id);
+      const cal = e.cal === "default" ? "default" : home(it), mine = want(it, cal);
+      map[id] = { h: JSON.stringify(mine), s: sig(e), c: cal, d: it.date, ref: e.ref };
+    }
+    return writes;
+  }
+
+  // js/parser.js
+  var WEEKDAYS = [
+    ["sun", /^sun(day)?$/],
+    ["mon", /^mon(day)?$/],
+    ["tue", /^tue(s|sday)?$/],
+    ["wed", /^wed(s|nesday)?$/],
+    ["thu", /^thu(r|rs|rsday)?$/],
+    ["fri", /^fri(day)?$/],
+    ["sat", /^sat(urday)?$/]
+  ];
+  var WD_RE = "(sun(?:day)?|mon(?:day)?|tue(?:s|sday)?|wed(?:s|nesday)?|thu(?:r|rs|rsday)?|fri(?:day)?|sat(?:urday)?)";
+  var MONTH_RE = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+  var MONTHS2 = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+  var EVENT_WORDS = /\b(dentist|doctor|dr\.?|appt|appointment|meeting|mtg|lunch|dinner|breakfast|brunch|coffee|party|class|practice|flight|interview|haircut|concert|standup|stand-up|conference|wedding|game|match|recital|movie|show|session|visit|date night|check-?up|therapy|vet)\b/;
+  var REMINDER_VERBS = /^(call|text|email|e-mail|remind|remember|buy|pick up|grab|take|check|book|order|renew|schedule|message|ping|water|feed|bring|return|cancel|sign up)\b/;
+  var QUEST_VERBS = /^(send|submit|finish|file|pay|turn in|grade|write|complete|fix|draft|prep|prepare|plan|update|review|clean|organi[sz]e|build|study|apply|do|make|ship|deliver|edit|print|upload)\b/;
+  var SIDE_WORDS = /\b(maybe|someday|some day|eventually|look at|look into|research|consider|think about|idea:?|wishlist|would be nice)\b/;
+  var DEADLINE_WORDS = /\b(by|due|before|deadline)\b/;
+  var REGION_RULES = [
+    // Teaching and grading count as work unless changed by hand.
+    ["work", /\b(teach|teaching|taught|grade|grading|graded|lesson|lessons|lesson plans?|students?|syllabus|rubric|quiz|quizzes|exams?|essays?|homework|curriculum|unit plan|parent[- ]teacher|iep|faculty|staff meeting|department|school|classroom|sub plans?|period [1-9]|[1-9](?:st|nd|rd|th) period|progress reports?|report cards?|gradebook|canvas)\b/],
+    ["people", /\b(lunch|dinner|coffee|drinks|brunch|breakfast) with\b/],
+    ["health", /\b(dentist|doctor|dr\.?|gym|run|running|workout|work out|therapy|therapist|pharmacy|meds|medicine|prescription|yoga|physio|check-?up|eye|clinic|vet|walk|sleep|stretch|lift)\b/],
+    ["work", /\b(report|meeting|mtg|standup|stand-up|client|boss|office|work|project|deck|slides|grade|grades|lesson|lessons|presentation|invoice|q[1-4]|email|e-mail|inbox|interview|conference|deadline|proposal|budget|students?|syllabus|unit plan)\b/],
+    ["people", /\b(mom|mum|dad|mother|father|grandma|grandpa|sister|brother|family|friend|friends|birthday|wedding|party|kids?|son|daughter|wife|husband|partner|date night|aunt|uncle|cousin|neighbou?r)\b/],
+    ["home", /\b(bill|bills|rent|mortgage|electric|electricity|water bill|gas bill|internet|laundry|clean|cleaning|groceries|grocery|milk|eggs|bread|trash|recycling|repair|plumber|car|oil change|dishes|house|yard|lawn|garage|furniture|desk|insurance|taxes|bank)\b/],
+    ["self", /\b(read|book|learn|course|guitar|piano|hobby|journal|meditate|paint|draw|write|novel|game|games|podcast)\b/]
+  ];
+  function weekdayIndex(word) {
+    const w = word.toLowerCase();
+    for (let i = 0; i < WEEKDAYS.length; i++) if (WEEKDAYS[i][1].test(w)) return i;
+    return -1;
+  }
+  function to24(h, m, ap) {
+    h = Number(h);
+    m = Number(m || 0);
+    if (ap) {
+      ap = ap[0];
+      if (ap === "p" && h < 12) h += 12;
+      if (ap === "a" && h === 12) h = 0;
+    }
+    if (h > 23 || m > 59) return null;
+    return `${pad(h)}:${pad(m)}`;
+  }
+  function guessHour(h, m, morning = false) {
+    if (/^0\d/.test(h) || morning && Number(h) < 12) return to24(h, m);
+    h = Number(h);
+    if (h >= 1 && h <= 7) return to24(h, m, "pm");
+    return to24(h, m, h === 12 ? "pm" : null);
+  }
+  function splitInput(text) {
+    return text.replace(/\b(dr|mr|mrs|ms|prof|st|jr|sr|vs|appt|apt|ave|mt)\.(?=\s)/gi, "$1").replace(new RegExp(`\\b(${MONTH_RE}\\.? \\d{1,2}(?:st|nd|rd|th)?),\\s*(?=20\\d\\d\\b)`, "gi"), "$1 ").split(/\n|;|,(?!\d)|\.\s+(?=[A-Za-z])|\s+(?:and then|then|also)\s+/i).map((s) => s.replace(/\u0001/g, ".").trim().replace(/^(?:[-*•]+\s*|\d{1,2}[.)]\s+)+/, "").trim()).filter((s) => s.length > 1);
+  }
+  var NUMS = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+  var WD_LIST = `${WD_RE}s?(?:(?:\\s*,\\s*|\\s+and\\s+|\\s*&\\s*|\\s*/\\s*|\\s+)${WD_RE}s?)*`;
+  function parseRepeat(low) {
+    let m, rule = null;
+    const days = (s) => [...s.matchAll(new RegExp(WD_RE, "g"))].map((x) => weekdayIndex(x[1]));
+    if (m = low.match(new RegExp(`\\bevery (other |second |(\\d{1,2}|two|three|four|five|six) )?(day|week|month|year)s?(?: on ${WD_LIST})?\\b`))) {
+      const n = m[1] ? /other|second/.test(m[1]) ? 2 : Number(m[2]) || NUMS[m[2]] : 1;
+      rule = { freq: m[3], every: n, days: m[3] === "week" ? days(m[0].split(" on ")[1] || "") : [] };
+    } else if (m = low.match(new RegExp(`\\bevery (other |second )?${WD_LIST}\\b`))) {
+      rule = { freq: "week", every: m[1] ? 2 : 1, days: days(m[0]) };
+    } else if ((m = low.match(/\b(?:every |each )?(weekday|weekend)s?\b/)) && (m[0].startsWith("e") || m[0].endsWith("s"))) {
+      rule = { freq: "week", every: 1, days: m[1] === "weekday" ? [1, 2, 3, 4, 5] : [0, 6] };
+    } else if (m = low.match(/\b(daily|every ?day|each day|nightly|every night|every morning|each morning)\b/)) {
+      rule = { freq: "day", every: 1 };
+    } else if (m = low.match(/\b(weekly|biweekly|fortnightly|monthly|yearly|annually)\b/)) {
+      const w = m[1];
+      rule = w === "weekly" ? { freq: "week", every: 1, days: [] } : /biweekly|fortnightly/.test(w) ? { freq: "week", every: 2, days: [] } : w === "monthly" ? { freq: "month", every: 1 } : { freq: "year", every: 1 };
+    } else if (m = low.match(new RegExp(`\\b(?:on )?(sun|mon|tues|tue|wednes|wed|thurs|thu|fri|satur|sat)days\\b(?:(?:\\s*,\\s*|\\s+and\\s+|\\s*&\\s*)${WD_RE}s?)*`))) {
+      rule = { freq: "week", every: 1, days: days(m[0]) };
+    }
+    if (!rule) return null;
+    let match = m[0];
+    if (/morning/.test(match) && !/\b(daily|every ?day|each day)\b/.test(match)) match = match;
+    return { rule, match };
+  }
+  function parseChunk(raw, now2 = /* @__PURE__ */ new Date()) {
+    let text = raw.trim();
+    let low = text.toLowerCase();
+    const today2 = dayKey(now2);
+    const cut = [];
+    let flags = [];
+    let date = null, time = null, guessedTime = false;
+    const hour = (h, m2) => guessHour(h, m2, /\bmorning\b/i.test(raw));
+    let repeat = null;
+    const rp = parseRepeat(low);
+    if (rp) {
+      repeat = rp.rule;
+      const at = low.indexOf(rp.match);
+      const after = low.slice(at + rp.match.length).match(/^\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?(?![:\d]|\s*(?:st|nd|rd|th|\/|am|pm|a\.?m|p\.?m|a\b|p\b|days?|weeks?|min|hours?))\b/);
+      if (after) time = Number(after[1]) > 12 ? to24(after[1], after[2]) : hour(after[1], after[2]);
+      if (/morning/.test(rp.match) && !after) {
+        time = "08:00";
+        guessedTime = true;
+      }
+      if (/night/.test(rp.match) && !after) {
+        time = "21:00";
+        guessedTime = true;
+      }
+      const gone = rp.match + (after ? after[0] : "");
+      text = (text.slice(0, at) + " " + text.slice(at + gone.length)).replace(/\s{2,}/g, " ").trim();
+      low = text.toLowerCase();
+    }
+    let place = null;
+    {
+      const pm = text.match(/(?:^|\s)(?:at|@)\s+((?:the\s+)?(?:[A-Z][\w'’&.-]*|library|gym|park|school|office|church|mall|airport|beach|pool|store|bank|clinic|hospital|station)(?:\s+(?:[A-Z][\w'’&.-]*|of|and|&|on))*)/);
+      if (pm && !/^(?:the\s+)?(?:noon|midday|night|home|work)$/i.test(pm[1]) && !/^\d/.test(pm[1])) {
+        place = pm[1].replace(/\s+(?:of|and|&|on)$/i, "").trim();
+        let end = pm.index + pm[0].length;
+        const hr = text.slice(end).match(/^\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?(?![:\d]|\s*(?:st|nd|rd|th|\/|am|pm|a\.?m|p\.?m|days?|weeks?|min|hours?))\b/i);
+        if (hr && Number(hr[1]) <= 23) {
+          time = Number(hr[1]) > 12 ? to24(hr[1], hr[2]) : hour(hr[1], hr[2]);
+          end += hr[0].length;
+        }
+        text = (text.slice(0, pm.index) + " " + text.slice(end)).replace(/\s{2,}/g, " ").trim();
+        low = text.toLowerCase();
+      }
+    }
+    let m;
+    if (m = low.match(/\b(today|tonight|this evening)\b/)) {
+      date = today2;
+      cut.push(m[0]);
+      if (m[1] !== "today") {
+        time = "20:00";
+        guessedTime = true;
+      }
+    } else if (m = low.match(/\b(tomorrow|tmrw|tmr|tmw)\b/)) {
+      date = addDays(today2, 1);
+      cut.push(m[0]);
+    } else if (m = low.match(new RegExp(`\\b(?:on )?${WD_RE} (?:of )?next week\\b`)) || low.match(new RegExp(`\\bnext week (?:on )?${WD_RE}\\b`))) {
+      const monday = addDays(today2, 7 - (now2.getDay() + 6) % 7);
+      date = addDays(monday, (weekdayIndex(m[1]) + 6) % 7);
+      cut.push(m[0]);
+    } else if (m = low.match(/\bnext week\b/)) {
+      const dow = (now2.getDay() + 6) % 7;
+      date = addDays(today2, 7 - dow);
+      cut.push(m[0]);
+    } else if (m = low.match(new RegExp(`\\bin (\\d{1,2}|an?|${Object.keys(NUMS).join("|")}) (day|week|month)s?\\b`))) {
+      const n = /^an?$/.test(m[1]) ? 1 : NUMS[m[1]] || Number(m[1]);
+      if (m[2] === "month") {
+        const last = new Date(now2.getFullYear(), now2.getMonth() + n + 1, 0).getDate();
+        date = dayKey(new Date(now2.getFullYear(), now2.getMonth() + n, Math.min(now2.getDate(), last)));
+      } else date = addDays(today2, n * (m[2] === "week" ? 7 : 1));
+      cut.push(m[0]);
+    } else if (m = low.match(new RegExp(`\\b(next |this |on )?${WD_RE}\\b`))) {
+      const target = weekdayIndex(m[2]);
+      let diff = (target - now2.getDay() + 7) % 7;
+      if (m[1] && m[1].trim() === "next" && diff === 0) diff = 7;
+      date = addDays(today2, diff);
+      cut.push(m[0]);
+    } else if (m = low.match(/\b(0?[1-9]|1[0-2])\/(0?[1-9]|[12]\d|3[01])(?:\/(20\d\d|\d\d))?\b/)) {
+      const y = m[3] ? m[3].length === 2 ? 2e3 + Number(m[3]) : Number(m[3]) : now2.getFullYear();
+      let d = new Date(y, Number(m[1]) - 1, Number(m[2]));
+      if (!m[3] && dayKey(d) < today2) d = new Date(y + 1, Number(m[1]) - 1, Number(m[2]));
+      date = dayKey(d);
+      cut.push(m[0]);
+    } else if (m = low.match(new RegExp(`\\b${MONTH_RE}\\.? (\\d{1,2})(?:st|nd|rd|th)?(?: (20\\d\\d))?\\b`)) || low.match(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)? (?:of )?${MONTH_RE}(?: (20\\d\\d))?\\b`))) {
+      const monWord = isNaN(m[1]) ? m[1] : m[2];
+      const dayNum = isNaN(m[1]) ? m[2] : m[1];
+      const mi = MONTHS2.indexOf(monWord.slice(0, 3));
+      let d = new Date(Number(m[3]) || now2.getFullYear(), mi, Number(dayNum));
+      if (!m[3] && dayKey(d) < today2) d = new Date(now2.getFullYear() + 1, mi, Number(dayNum));
+      date = dayKey(d);
+      cut.push(m[0]);
+    }
+    if (date && m && m.index != null) {
+      const dw = m[0], at = m.index;
+      const after = low.slice(at + dw.length).match(/^\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?(?![:\d]|\s*(?:st|nd|rd|th|\/|am|pm|a\.?m|p\.?m|a\b|p\b|days?|weeks?|min|hours?))\b/);
+      const before = low.slice(0, at).match(/(?:\bat\s+)?\b(\d{1,2})(?::(\d{2}))?\s+$/);
+      const hit = after || before;
+      if (hit && Number(hit[1]) <= 23) {
+        time = Number(hit[1]) > 12 ? to24(hit[1], hit[2]) : hour(hit[1], hit[2]);
+        if (guessedTime) {
+          guessedTime = false;
+        }
+        if (/tonight|evening/.test(dw) && Number(hit[1]) < 12) time = to24(hit[1], hit[2], "pm");
+        const i = cut.indexOf(dw);
+        cut[i] = after ? dw + after[0] : before[0] + dw;
+        if (Number(hit[1]) >= 1 && Number(hit[1]) <= 11 && !hit[2]) flags.push(`Read ${hit[1]}${hit[2] ? ":" + hit[2] : ""} as ${fmt12(time)}. Change it?`);
+      }
+    }
+    if (!time) {
+      if (m = low.match(/\b(?:at |@ ?)?(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.|a|p)\b/)) {
+        time = to24(m[1], m[2], m[3]);
+        cut.push(m[0]);
+      } else if (m = low.match(/\b(?:at |@ ?)?([01]?\d|2[0-3]):([0-5]\d)\b/)) {
+        time = Number(m[1]) >= 13 || m[1] === "0" ? to24(m[1], m[2]) : hour(m[1], m[2]);
+        cut.push(m[0]);
+        if (/^[1-7]$/.test(m[1])) flags.push(`Read ${m[1]}:${m[2]} as ${fmt12(time)}. Change it?`);
+      } else if (m = low.match(/\b(?:at|@)\s*(\d{1,2})\b/)) {
+        time = hour(m[1]);
+        cut.push(m[0]);
+        flags.push(`Read "${m[0].trim()}" as ${fmt12(time)}. Change it?`);
+      } else if (m = low.match(/\b(noon|midday)\b/)) {
+        time = "12:00";
+        cut.push(m[0]);
+      } else if (m = low.match(/\b(?:in the |this )?(morning|afternoon|evening)\b/)) {
+        time = { morning: "09:00", afternoon: "14:00", evening: "18:00" }[m[1]];
+        guessedTime = true;
+        cut.push(m[0]);
+      }
+    }
+    if (time && !guessedTime) {
+      const p = low.match(/\b(?:in the |this )?(morning|afternoon|evening)\b/);
+      if (p) cut.push(p[0]);
+    }
+    if (guessedTime && time) flags.push(`No exact time given. I picked ${fmt12(time)}. Change it?`);
+    const deadline = DEADLINE_WORDS.test(low) && (date || time);
+    const lead = low.replace(/^(maybe|remind me to|remember to|need to|i need to|have to|gotta|must|todo:?|to do:?)\s+/, "");
+    let type;
+    if (SIDE_WORDS.test(low) && !deadline) type = "side";
+    else if (deadline || /!\s*$/.test(text) || /\b(must|urgent|asap)\b/.test(low)) type = "main";
+    else if (date || time) {
+      if (EVENT_WORDS.test(low) && time) type = "event";
+      else if (REMINDER_VERBS.test(lead)) type = "reminder";
+      else if (QUEST_VERBS.test(lead)) type = "main";
+      else if (EVENT_WORDS.test(low)) type = "event";
+      else if (time) type = "event";
+      else type = "reminder";
+    } else if (QUEST_VERBS.test(lead) || REMINDER_VERBS.test(lead)) type = "side";
+    else type = "review";
+    if (repeat && (type === "review" || type === "event" && !EVENT_WORDS.test(low))) type = "side";
+    if (m = low.match(/\b(asap|urgent)\b/)) {
+      cut.push(m[0]);
+      if (!date) date = today2;
+    }
+    if (type === "main" && !date && time) date = today2;
+    if ((type === "event" || type === "reminder") && !date && time) date = today2;
+    if (type === "main" && date && !time) {
+      time = "17:00";
+      flags.push("No time given. Due 5:00 PM. Change it?");
+    }
+    if (type === "reminder" && date && !time) {
+      time = "09:00";
+      flags.push("No time given. I picked 9:00 AM. Change it?");
+    }
+    if (type === "event" && date && !time) flags.push("No time given. Set as all day.");
+    if (date && date < today2) flags.push("That date is in the past. Check it?");
+    let region = null;
+    for (const [id, re] of REGION_RULES) if (re.test(low)) {
+      region = id;
+      break;
+    }
+    if (!region) {
+      region = type === "review" ? null : "self";
+    }
+    let title = text;
+    for (const c of cut) {
+      const i = title.toLowerCase().indexOf(c.toLowerCase());
+      if (i >= 0) title = title.slice(0, i) + " " + title.slice(i + c.length);
+    }
+    title = title.replace(/^\s*(maybe|remind me to|remember to|need to|i need to|have to|gotta|todo:?|to do:?)\s+/i, "").replace(/\b(by|due|before|on|at|deadline)\s*$/i, "").replace(/\s+(by|due|before|on|at)\s+(?=$)/i, " ").replace(/\s{2,}/g, " ").replace(/\s+([,.!?])/g, "$1").replace(/^[\s,.-]+|[\s,.-]+$/g, "").replace(/!+$/, "");
+    title = title.replace(/\s+(by|due|before|on|at)$/i, "").trim();
+    if (!title) title = text;
+    if (title) title = title[0].toUpperCase() + title.slice(1);
+    if (repeat) {
+      repeat = cleanRule(repeat, date || today2);
+      date = nextOn(repeat, date || today2, date || today2) || date || today2;
+      flags = flags.filter((f) => !/past/.test(f));
+    }
+    return { title, type, region, date, time, repeat, place, flags, raw };
+  }
+  function fmt12(t) {
+    let [h, m] = t.split(":").map(Number);
+    const ap = h >= 12 ? "PM" : "AM";
+    return `${h % 12 || 12}:${pad(m)} ${ap}`;
+  }
+  function sortInput(text, now2 = /* @__PURE__ */ new Date()) {
+    return splitInput(text).map((s) => parseChunk(s, now2));
+  }
+
   // js/planner.js
   var DAYS_LONG = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
   var SPAN = { day: 1, "3day": 3, week: 7 };
@@ -1037,12 +1164,13 @@ ${upcoming}`;
       out.settingsAt = older.settingsAt;
     }
     if (older.gcal || newer.gcal) out.gcal = mergeGcal(older.gcal, newer.gcal);
+    if (older.acal || newer.acal) out.acal = mergeGcal(older.acal, newer.acal);
     const ra = older.resetAt || 0, rb = newer.resetAt || 0;
     if (ra !== rb) {
       const [keep2, old, at] = ra > rb ? [older, newer, ra] : [newer, older, rb];
       const fresh = (l = []) => l.filter((r) => (r.updated || 0) > at);
       for (const k of RECORDS) out[k] = mergeRecords(keep2[k], fresh(old[k]), deleted);
-      for (const k of ["resetAt", "log", "stats", "history", "bonus", "lastDay", "gcal"]) if (k in keep2) out[k] = keep2[k];
+      for (const k of ["resetAt", "log", "stats", "history", "bonus", "lastDay", "gcal", "acal"]) if (k in keep2) out[k] = keep2[k];
       else delete out[k];
       return out;
     }
@@ -1059,7 +1187,7 @@ ${upcoming}`;
 
   // js/undo.js
   var byId = (l) => new Map((l || []).map((r) => [r.id, r]));
-  var same = (x, y) => {
+  var same2 = (x, y) => {
     if (!x || !y) return x === y;
     const { updated: a, ...p } = x, { updated: b, ...q } = y;
     return JSON.stringify(p) === JSON.stringify(q);
@@ -1080,7 +1208,7 @@ ${upcoming}`;
       const was = byId(before[key]), is = byId(after[key]);
       for (const id of /* @__PURE__ */ new Set([...was.keys(), ...is.keys()])) {
         const old = was.get(id);
-        if (same(old, is.get(id))) continue;
+        if (same2(old, is.get(id))) continue;
         const i = state2[key].findIndex((r) => r.id === id);
         if (!old) {
           if (i >= 0) state2[key].splice(i, 1);
@@ -1510,6 +1638,115 @@ ${upcoming}`;
     clearChecked(state, id);
     return commit("Checked items cleared");
   }
+  function claudeSnapshot() {
+    const t = tday(), since = addDays(t, -7);
+    return {
+      today: t,
+      quests: state.items.filter((i) => i.type !== "review" && (!i.done || (i.doneDay || "") >= since)).map((i) => ({ id: i.id, title: i.title, type: i.type, date: i.date || null, time: i.time || null, done: !!i.done, notes: i.notes || "", ...i.repeat ? { repeats: describe(i.repeat, i.date) } : {} })),
+      lists: listsInOrder(state).map((l) => ({ id: l.id, name: l.name, items: entries(state, l.id).map((e) => ({ id: e.id, text: e.text, done: !!e.done })) }))
+    };
+  }
+  var DAY = /^\d{4}-\d{2}-\d{2}$/;
+  var CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
+  var KINDS = ["main", "side", "event", "reminder"];
+  function claudeFields(o) {
+    const out = {};
+    if (o.title !== void 0) {
+      if (!String(o.title).trim()) throw new Error("title is empty");
+      out.title = String(o.title).trim();
+    }
+    if (o.type !== void 0) {
+      if (!KINDS.includes(o.type)) throw new Error(`type must be one of ${KINDS.join(", ")}`);
+      out.type = o.type;
+    }
+    if (o.date !== void 0) {
+      if (o.date !== null && !(DAY.test(o.date) && dayKey(fromKey(o.date)) === o.date)) throw new Error("date must be a real day, YYYY-MM-DD");
+      out.date = o.date;
+    }
+    if (o.time !== void 0) {
+      if (o.time !== null && !CLOCK.test(o.time)) throw new Error("time must be HH:MM, 24-hour");
+      out.time = o.time;
+    }
+    if (o.notes !== void 0) out.notes = String(o.notes);
+    return out;
+  }
+  function claudeOne(o) {
+    const quest = () => {
+      const it = find(o.id);
+      if (!it) throw new Error("no quest with that id");
+      return it;
+    };
+    const list = () => {
+      const name = String(o.list || "").trim().toLowerCase(), l = state.lists.find((x) => x.id === o.list || x.name.toLowerCase() === name);
+      if (!l) throw new Error("no list with that name");
+      return l;
+    };
+    const entry = () => {
+      const e = state.listItems.find((x) => x.id === o.id);
+      if (!e) throw new Error("no list item with that id");
+      return e;
+    };
+    switch (o.op) {
+      case "add": {
+        const f = claudeFields(o);
+        if (!f.title) throw new Error("title is missing");
+        const it = newItem({ type: "side", region: state.settings.regions[0].id, date: null, time: null, ...f });
+        state.items.push(it);
+        return { id: it.id };
+      }
+      case "update": {
+        const it = quest(), { date, time, ...rest } = claudeFields(o);
+        if (date !== void 0 || time !== void 0) reschedule(it, date, time, tday());
+        Object.assign(it, rest);
+        return { id: it.id };
+      }
+      case "done": {
+        const it = quest();
+        if (!it.done) complete(state, it.id, now(), it.repeat ? tday() : null);
+        return { id: it.id };
+      }
+      case "remove": {
+        const it = quest();
+        state.items = state.items.filter((i) => i !== it);
+        return { id: it.id };
+      }
+      case "addList": {
+        const name = String(o.name || "").trim().toLowerCase(), l = state.lists.find((x) => x.name.toLowerCase() === name) || addList(state, o.name);
+        if (!l) throw new Error("name is missing");
+        return { id: l.id };
+      }
+      case "addItems": {
+        const l = list();
+        if (!addEntries(state, l.id, [].concat(o.items || []).join("\n"))) throw new Error("items are missing");
+        return { id: l.id };
+      }
+      case "checkItem": {
+        const e = entry();
+        e.done = o.done !== false;
+        return { id: e.id };
+      }
+      case "removeItem": {
+        const e = entry();
+        removeEntry(state, e.id);
+        return { id: e.id };
+      }
+      default:
+        throw new Error("unknown op");
+    }
+  }
+  function claudeApply(ops) {
+    const results = (Array.isArray(ops) ? ops : []).slice(0, 100).map((o) => {
+      try {
+        return { ok: true, ...claudeOne(o || {}) };
+      } catch (e) {
+        return { ok: false, error: e.message };
+      }
+    });
+    const n = results.filter((r) => r.ok).length;
+    if (!n) return { results };
+    pickBonus(state, tday());
+    return { results, ...commit(`Claude made ${n === 1 ? "a change" : `${n} changes`}`) };
+  }
   var TYPE_ORDER = { main: 0, side: 1, event: 2, reminder: 3 };
   function calendarView(view, day) {
     const t = tday(), days = viewDays(view, day), n = now(), nowDay = dayKey(n), mins = n.getHours() * 60 + n.getMinutes();
@@ -1855,6 +2092,40 @@ ${upcoming}`;
     undoStack = [];
     seen = marks();
     return nothing("Backup restored");
+  }
+  function addBackup(json2) {
+    const s = migrate(JSON.parse(json2));
+    if (!s) return nothing("That file isn’t an Outpost backup");
+    const t = Date.now(), mine = clone(state);
+    for (const side of [s, mine]) {
+      delete side.resetAt;
+      side.deleted = { ...side.deleted };
+    }
+    for (const r of RECORDS.flatMap((k) => s[k])) delete mine.deleted[r.id];
+    const [base, other] = (s.stats.xp || 0) > (mine.stats.xp || 0) ? [s, mine] : [mine, s];
+    base.savedAt = Math.max(s.savedAt || 0, mine.savedAt || 0) + 1;
+    const out = migrate(clone(merge(other, base)));
+    out.resetAt = t;
+    for (const r of RECORDS.flatMap((k) => out[k])) r.updated = t;
+    state = out;
+    rollover(state, now());
+    return commit("Backup added");
+  }
+  function calendarSync(input) {
+    const was = essence(state);
+    const writes = calendarPlan(state, { ...input, today: tday() }, (d) => newItem({ region: state.settings.regions[0].id, ...d }));
+    const changed = essence(state) !== was;
+    if (changed) {
+      pickBonus(state, tday());
+      keep();
+      seen = marks();
+    }
+    return { writes, changed };
+  }
+  function calendarForget(ids) {
+    for (const id of ids) delete state.acal?.map?.[id];
+    keep();
+    return true;
   }
   function reset() {
     const { settings, deleted } = state;

@@ -114,6 +114,7 @@ export function merge(a, b) {
   const out = { ...newer, deleted };
   if ((older.settingsAt || 0) > (newer.settingsAt || 0)) { out.settings = older.settings; out.settingsAt = older.settingsAt; }
   if (older.gcal || newer.gcal) out.gcal = mergeGcal(older.gcal, newer.gcal);
+  if (older.acal || newer.acal) out.acal = mergeGcal(older.acal, newer.acal);   // Apple Calendar links (the apps)
 
   const ra = older.resetAt || 0, rb = newer.resetAt || 0;
   if (ra !== rb) {
@@ -121,7 +122,7 @@ export function merge(a, b) {
     const [keep, old, at] = ra > rb ? [older, newer, ra] : [newer, older, rb];
     const fresh = (l = []) => l.filter(r => (r.updated || 0) > at);
     for (const k of RECORDS) out[k] = mergeRecords(keep[k], fresh(old[k]), deleted);
-    for (const k of ['resetAt', 'log', 'stats', 'history', 'bonus', 'lastDay', 'gcal']) if (k in keep) out[k] = keep[k]; else delete out[k];
+    for (const k of ['resetAt', 'log', 'stats', 'history', 'bonus', 'lastDay', 'gcal', 'acal']) if (k in keep) out[k] = keep[k]; else delete out[k];
     return out;
   }
   for (const k of RECORDS) out[k] = mergeRecords(older[k], newer[k], deleted);

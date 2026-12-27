@@ -53,12 +53,28 @@ struct SettingsPage: View {
             }
             Columns {
                 section("Accounts") {
-                    row(model.account.user?.email.nonEmpty ?? "Google", logo: "logo-google") {
-                        if model.account.user == nil {
-                            Button("Sign in with Google", action: signIn).disabled(signingIn).help("Keeps your quests the same here, on the website and on your other devices")
-                        } else {
-                            if model.account.expired { Button("Sign in again", action: signIn) }
-                            Button("Sign out") { model.signOut() }
+                    row("Apple Calendar") {
+                        Toggle("Apple Calendar", isOn: Binding(get: { model.calendarOn }, set: { on in Task { await model.setCalendar(on) } }))
+                            .toggleStyle(OutpostSwitch()).accessibilityLabel("Apple Calendar")
+                    }
+                    .help("Dated quests appear in Apple Calendar, and changes there come back")
+                    #if os(macOS)
+                    Rule()
+                    row("Claude") {
+                        Toggle("Claude", isOn: Binding(get: { model.claudeOn }, set: model.setClaude)).toggleStyle(OutpostSwitch()).accessibilityLabel("Claude")
+                    }
+                    .help("Claude on this Mac can read and change your quests and lists")
+                    #endif
+                    // no Google row in a build that has no way to sign in
+                    if AppConfig.googleClientID != nil {
+                        Rule()
+                        row(model.account.user?.email.nonEmpty ?? "Google", logo: "logo-google") {
+                            if model.account.user == nil {
+                                Button("Sign in with Google", action: signIn).disabled(signingIn).help("Keeps your quests the same here, on the website and on your other devices")
+                            } else {
+                                if model.account.expired { Button("Sign in again", action: signIn) }
+                                Button("Sign out") { model.signOut() }
+                            }
                         }
                     }
                     if let problem = model.syncProblem { Text(problem).foregroundStyle(theme.main).padding(.bottom, 12) }
@@ -75,14 +91,15 @@ struct SettingsPage: View {
         }
         .fileExporter(isPresented: $exporting, document: export, contentType: .json, defaultFilename: export?.name) { _ in }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { read($0) }
-        .alert("Restore backup?", isPresented: $askRestore, presenting: restoring) { r in
-            Button("Restore backup", role: .destructive) { model.restore(r.json) }
+        .alert("Restore this backup?", isPresented: $askRestore, presenting: restoring) { r in
+            Button("Add to what’s here") { model.addBackup(r.json) }
+            Button("Replace everything", role: .destructive) { model.restore(r.json) }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("This replaces everything here with the backup (\($0.items) items).") }
+        } message: { r in Text("The backup has \(r.items) items. Replacing removes what’s \(model.synced ? "on all your synced devices" : "here") now.") }
         .alert("Delete everything?", isPresented: $askDelete) {
             Button("Delete everything", role: .destructive) { model.deleteEverything() }
             Button("Cancel", role: .cancel) {}
-        } message: { Text(model.account.user == nil ? "This deletes every quest, habit and score on this device." : "This deletes every quest, habit and score on all your synced devices.") }
+        } message: { Text(model.synced ? "This deletes every quest, habit and score on all your synced devices." : "This deletes every quest, habit and score on this device.") }
         .alert("That file isn’t an Outpost backup", isPresented: $badFile) { Button("OK", role: .cancel) {} }
     }
 

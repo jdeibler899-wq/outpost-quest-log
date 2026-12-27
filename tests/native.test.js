@@ -164,3 +164,52 @@ test('signing in for the first time keeps both copies, even after a reset elsewh
   core.mergeRemote(JSON.stringify({ ...theirs, resetAt: Date.now() + 1000 }), true);
   assert.deepEqual(state().items.map(i => i.title).sort(), ['Phone', 'Website']);
 });
+
+test('a website backup copied into synced apps keeps progress and never doubles', () => {
+  fresh(); add({ title: 'Website' }); core.addList('Groceries');
+  const site = state(); site.stats.xp = 900;
+  const file = JSON.stringify(site);
+  fresh(); add({ title: 'Old' }); core.reset();
+  const empty = core.dump();
+  core.restore(file, true); core.mergeRemote(empty);
+  const first = core.dump();
+  core.restore(file, true); core.mergeRemote(first);          // the same file again
+  const again = core.dump();
+  core.load(empty); core.mergeRemote(again); core.restore(file, true); core.mergeRemote(again);   // and on a second device
+  assert.deepEqual([state().items.map(i => i.title), state().lists.length, state().stats.xp], [['Website'], 1, 900]);
+});
+
+test('adding a website backup keeps what the app has, and never doubles', () => {
+  fresh(); add({ title: 'Website' }); add({ title: 'Site done' }); core.finish(item('Site done').id);
+  const site = state(); site.stats.xp = 900;
+  const file = JSON.stringify(site);
+  fresh(); add({ title: 'Typed on phone' }); add({ title: 'Done on phone' }); core.finish(item('Done on phone').id);
+  const earned = state().stats.xp, cloud = core.dump();
+  const titles = () => state().items.map(i => i.title).sort();
+  const want = ['Done on phone', 'Site done', 'Typed on phone', 'Website'];
+  core.addBackup(file); core.mergeRemote(cloud);
+  assert.deepEqual(titles(), want);
+  assert.equal(state().stats.xp, 900 + earned);
+  const first = core.dump();
+  core.addBackup(file); core.mergeRemote(first);                                   // the same file again
+  core.load(cloud); core.mergeRemote(first); core.addBackup(file); core.mergeRemote(first);   // and on a second device
+  assert.deepEqual(titles(), want);
+  assert.equal(state().stats.xp, 900 + earned);
+  assert.equal(state().log.length, new Set(state().log.map(l => l.id)).size);
+});
+
+test('Claude can read and change quests and lists, and one Undo takes a request back', () => {
+  fresh();
+  const made = core.claudeApply([{ op: 'add', title: 'Grade', type: 'main', date: T, time: '15:00' }, { op: 'addList', name: 'Groceries' }, { op: 'addItems', list: 'groceries', items: ['milk', 'eggs'] }, { op: 'add', title: 'Bad', date: '2026-02-30' }]);
+  assert.deepEqual(made.results.map(r => r.ok), [true, true, true, false]);
+  const id = made.results[0].id;
+  core.claudeApply([{ op: 'update', id, title: 'Grade essays', time: null }, { op: 'done', id }]);
+  const seen = core.claudeSnapshot();
+  assert.deepEqual([seen.quests[0].title, seen.quests[0].done, seen.quests[0].time], ['Grade essays', true, null]);
+  assert.deepEqual(seen.lists[0].items.map(i => i.text), ['milk', 'eggs']);
+  core.undo();
+  assert.equal(item('Grade').done, false);
+  core.claudeApply([{ op: 'addList', name: 'GROCERIES' }]);
+  assert.equal(state().lists.length, 1);
+  assert.equal(core.claudeApply([{ op: 'nope' }]).message, undefined);
+});

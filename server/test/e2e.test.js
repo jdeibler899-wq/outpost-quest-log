@@ -118,6 +118,8 @@ test('a change goes from Claude to the app and back', async () => {
 
   const first = await (await sync(key, { savedAt: 10, snapshot })).json();
   assert.equal(first.changes.length, 2);
+  assert.equal(typeof first.changes[0].at, 'number');
+  assert.deepEqual((await (await sync(key, { savedAt: 10, snapshot })).json()).changes, [], 'handed out once');
   const other = await (await post('/app/sync', { device: 'mac', savedAt: 10, snapshot }, { Authorization: `Bearer ${key}` })).json();
   assert.deepEqual(other.changes, [], 'held while the first device has them');
 
@@ -131,6 +133,14 @@ test('a change goes from Claude to the app and back', async () => {
 
   await sync(key, { savedAt: 15, snapshot });
   assert.equal((await tool('outpost_read')).outpost.quests.length, 2, 'an older copy doesn’t replace a newer one');
+
+  const second = await pair();
+  const { key: macKey } = await (await post('/pair/token', { code: second.code, verifier: second.verifier })).json();
+  await tool('outpost_change', { ops: [{ op: 'suggest', title: 'Made-up suggestion', type: 'reminder', sourceId: 'mail-1' }] });
+  assert.equal((await (await sync(macKey, { device: 'mac' })).json()).changes[0].ops[0].type, 'reminder');
+  assert.equal((await post('/app/unlink', {}, { Authorization: `Bearer ${macKey}` })).status, 200);
+  assert.equal((await sync(macKey, {})).status, 401);
+  assert.equal((await sync(key, { savedAt: 20, snapshot: after })).status, 200, 'the other device stays on');
 
   assert.equal((await post('/app/unlink', {}, { Authorization: `Bearer ${key}` })).status, 200);
   seen = await tool('outpost_read');

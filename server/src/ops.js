@@ -90,6 +90,7 @@ function one(o, have) {
     }
     case 'suggest': {
       const out = fields(o, { op: 'suggest' });
+      type(o, out);
       if (!out.title) throw new Error('title is missing');
       if (o.link !== undefined) {
         const link = text(o.link, 'link', 2000);

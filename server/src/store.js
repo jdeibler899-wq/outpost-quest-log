@@ -18,8 +18,8 @@ export class Store extends DurableObject {
       connected: !!(await this.ctx.storage.list({ prefix: 'device:', limit: 1 })).size,
       asOf: copy?.at || null,
       outpost: copy?.data || null,
-      waiting: all.filter(c => !c.doneAt).map(({ id, at, ops }) => ({ id, at, ops })),
-      failed: all.filter(c => c.failed).map(({ at, failed }) => ({ at, failed })),
+      waiting: all.filter(c => !c.doneAt).map(({ id, at, ops }) => ({ id, at: new Date(at).toISOString(), ops })),
+      failed: all.filter(c => c.failed).map(({ at, failed }) => ({ at: new Date(at).toISOString(), failed })),
     };
   }
 
@@ -32,7 +32,7 @@ export class Store extends DurableObject {
     const id = Date.now().toString(36).padStart(9, '0') + random(6);
     let clean;
     try { clean = check(ops, id, copy.data, waiting); } catch (e) { return { error: e.message }; }
-    await this.ctx.storage.put(`change:${id}`, { id, at: new Date().toISOString(), ops: clean });
+    await this.ctx.storage.put(`change:${id}`, { id, at: Date.now(), ops: clean });
     return { id, ids: clean.map((o, n) => o.op === 'add' ? addedId(id, n) : null) };
   }
 
@@ -53,11 +53,14 @@ export class Store extends DurableObject {
     }
     const all = await this.#changes();
     for (const c of all) if (c.doneAt && now - c.doneAt > KEEP) await this.ctx.storage.delete(`change:${c.id}`);
-    // One device at a time, so changes are applied once and in order.
+    // One device at a time, so changes are applied once and in order. A change
+    // is handed out once: if the device doesn't report it, another device may
+    // take it when the lease ends, and this one only after another lease's time.
     const waiting = all.filter(c => !c.doneAt);
     if (waiting.some(c => c.leaseUntil > now && c.leasedTo !== device)) return { changes: [] };
-    for (const c of waiting) await this.ctx.storage.put(`change:${c.id}`, { ...c, leasedTo: device, leaseUntil: now + LEASE });
-    return { changes: waiting.map(({ id, at, ops }) => ({ id, at, ops })) };
+    const free = waiting.filter(c => !(c.leasedTo === device && now < c.leaseUntil + LEASE));
+    for (const c of free) await this.ctx.storage.put(`change:${c.id}`, { ...c, leasedTo: device, leaseUntil: now + LEASE });
+    return { changes: free.map(({ id, at, ops }) => ({ id, at, ops })) };
   }
 
   // Turning the connector off on the last device removes the copy too.

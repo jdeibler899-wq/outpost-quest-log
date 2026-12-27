@@ -34,11 +34,11 @@ No secret goes in this repository or in a chat.
 
 ```
 { "v": 1, "device": "<random id>", "savedAt": <state.savedAt>, "snapshot": {…}, "results": [{ "id": "<change>", "results": [{ "ok": true }] }] }
-→ { "changes": [{ "id": "…", "at": "ISO", "ops": [ … ] }] }
+→ { "changes": [{ "id": "…", "at": <ms since 1970>, "ops": [ … ] }] }
 ```
 
 - `snapshot` is `claudeSnapshot()`. A copy with an older `savedAt` than the stored one is ignored.
-- A change stays with the device that took it for 2 minutes, and nothing is handed to another device meanwhile.
+- Each device has its own key. A change is handed to one device, once; nothing goes to another device for 2 minutes. `results` may leave changes out: those are offered again after the 2 minutes, to another device first.
 - The item added by op `n` of change `C` gets the id `c-C-n` (list items `c-C-n-k`), and is skipped if that id exists or was deleted.
 - To connect: open `/pair?challenge=<base64url SHA-256 of a random verifier>` in a sign-in session. It returns to `outpost://paired?code=…`; `POST /pair/token {code, verifier}` answers `{key}`.
 - To turn off: `POST /app/unlink` with the same header.
